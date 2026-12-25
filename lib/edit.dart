@@ -1,14 +1,39 @@
-import "package:flutter/foundation.dart" show mapEquals;
+import 'package:flutter/foundation.dart' show mapEquals, listEquals;
 
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'looks.dart';
+import 'operations.dart';
+export 'operations.dart';
 export 'looks.dart';
 
-enum Frame { original, square, portrait, wide, story }
+enum Frame {
+  original,
+  square,
+  portrait,
+  wide,
+  story,
+  classic,
+  landscape,
+  print,
+  banner,
+}
 
-enum Backdrop { original, transparent, paper, sky, rose, mint, ink }
+enum Backdrop {
+  original,
+  transparent,
+  paper,
+  sky,
+  rose,
+  mint,
+  ink,
+  blur,
+  photo,
+  red,
+  blue,
+  cream,
+}
 
 extension Shade on Backdrop {
   ui.Color get color => ui.Color(
@@ -20,6 +45,11 @@ extension Shade on Backdrop {
       0xfff6bac0,
       0xffa2dfbe,
       0xff18191d,
+      0,
+      0,
+      0xffcd2936,
+      0xff2874c6,
+      0xfff8e1be,
     ][index],
   );
 }
@@ -36,6 +66,11 @@ class Edit {
     this.mirror = false,
     this.frame = Frame.original,
     this.background = Backdrop.original,
+    this.settings = const {},
+    this.strokes = const [],
+    this.layers = const [],
+    this.wallpaper = '',
+    this.border = 0xfffffbf2,
   });
 
   final Tone tone;
@@ -44,6 +79,51 @@ class Edit {
   final bool mirror;
   final Frame frame;
   final Backdrop background;
+  final Map<String, int> settings;
+  final List<Stroke> strokes;
+  final List<PhotoLayer> layers;
+  final String wallpaper;
+  final int border;
+
+  bool get needsMask => background != Backdrop.original;
+  bool get manualMask => value('manualMask') == 1;
+  bool get needsPortrait => needsMask && !manualMask;
+  int value(String key) => settings[key] ?? 0;
+  Edit set(String key, int n) {
+    final next = {...settings, key: n};
+    if (n == 0) next.remove(key);
+    return change(settings: next);
+  }
+
+  Edit get colorsOnly => Edit(
+    tone: tone,
+    look: look,
+    strength: strength,
+    settings: Map.fromEntries(
+      settings.entries.where(
+        (e) => adjustments.contains(e.key) || e.key.startsWith('hsl'),
+      ),
+    ),
+  );
+
+  List<double> commands({bool matte = false}) {
+    final values = <double>[
+      for (final name in adjustments) matte ? 0 : value(name) / 100,
+      for (int i = 0; i < 24; i++) matte ? 0 : value('hsl$i') / 100,
+    ];
+    for (final s in strokes) {
+      if (s.brush.matte || (matte && !s.brush.warp)) continue;
+      values.addAll(s.native());
+    }
+    return values.any((n) => n != 0) ? values : const [];
+  }
+
+  Iterable<String> get images sync* {
+    if (background == Backdrop.photo) yield wallpaper;
+    for (final layer in layers) {
+      if (layer.kind == ElementKind.photo) yield layer.content;
+    }
+  }
 
   Edit change({
     Tone? tone,
@@ -53,6 +133,11 @@ class Edit {
     bool? mirror,
     Frame? frame,
     Backdrop? background,
+    Map<String, int>? settings,
+    List<Stroke>? strokes,
+    List<PhotoLayer>? layers,
+    String? wallpaper,
+    int? border,
   }) => Edit(
     tone: tone ?? this.tone,
     look: look ?? this.look,
@@ -61,6 +146,11 @@ class Edit {
     mirror: mirror ?? this.mirror,
     frame: frame ?? this.frame,
     background: background ?? this.background,
+    settings: settings ?? this.settings,
+    strokes: strokes ?? this.strokes,
+    layers: layers ?? this.layers,
+    wallpaper: wallpaper ?? this.wallpaper,
+    border: border ?? this.border,
   );
 
   Map<String, dynamic> toJson() => {
@@ -74,6 +164,11 @@ class Edit {
     'mirror': mirror,
     'frame': frame.name,
     'background': background.name,
+    'settings': settings,
+    'border': border,
+    'wallpaper': wallpaper,
+    'strokes': [for (final mark in strokes) mark.toJson()],
+    'layers': [for (final layer in layers) layer.toJson()],
   };
 
   factory Edit.fromJson(Map<String, dynamic> data) => Edit(
@@ -89,6 +184,11 @@ class Edit {
     mirror: data['mirror'],
     frame: Frame.values.byName(data['frame']),
     background: Backdrop.values.byName(data['background']),
+    settings: Map<String, int>.from(data['settings'] ?? {}),
+    strokes: [for (final s in data['strokes'] ?? []) Stroke.fromJson(s)],
+    layers: [for (final s in data['layers'] ?? []) PhotoLayer.fromJson(s)],
+    wallpaper: data['wallpaper'] ?? '',
+    border: data['border'] ?? 0xfffffbf2,
   );
 
   // Compose the preset and user adjustments into one GPU color pass.
@@ -142,10 +242,66 @@ class Edit {
       Frame.portrait => 4 / 5,
       Frame.wide => 16 / 9,
       Frame.story => 9 / 16,
+      Frame.classic => 3 / 4,
+      Frame.landscape => 4 / 3,
+      Frame.print => 2 / 3,
+      Frame.banner => 3 / 2,
     };
     return ui.Size(
       math.min(w, math.max(1, (h * ratio).round())).toDouble(),
       math.min(h, math.max(1, (w / ratio).round())).toDouble(),
+    );
+  }
+}
+
+// The exact inverse of PhotoPainter’s translate / flip / rotate / scale.
+// Horizontal and vertical crop offsets are fractions of the unused source.
+class PhotoViewport {
+  PhotoViewport(this.edit, this.image)
+    : out = edit.outputSize(image.width.toInt(), image.height.toInt());
+  final Edit edit;
+  final ui.Size image, out;
+  late final angle =
+      edit.turns * math.pi / 2 + edit.value('angle') * math.pi / 180;
+  late final c = math.cos(angle), s = math.sin(angle);
+  late final area = ui.Size(
+    c.abs() * out.width + s.abs() * out.height,
+    s.abs() * out.width + c.abs() * out.height,
+  );
+  late final zoom =
+      math.max(
+        1.0,
+        math.max(area.width / image.width, area.height / image.height),
+      ) *
+      (1 + edit.value('zoom') / 50);
+  late final slack = ui.Offset(
+    math.max(0, (image.width - area.width / zoom) / 2),
+    math.max(0, (image.height - area.height / zoom) / 2),
+  );
+  late final center = ui.Offset(
+    image.width / 2 + slack.dx * edit.value('panX') / 100,
+    image.height / 2 + slack.dy * edit.value('panY') / 100,
+  );
+  ui.Offset rawDelta(ui.Offset delta) {
+    final x = delta.dx * out.width * (edit.mirror ? -1 : 1),
+        y = delta.dy * out.height;
+    return ui.Offset((x * c + y * s) / zoom, (y * c - x * s) / zoom);
+  }
+
+  ui.Offset source(ui.Offset unit) {
+    final p = center + rawDelta(unit - const ui.Offset(.5, .5));
+    return ui.Offset(
+      (p.dx / image.width).clamp(0, 1),
+      (p.dy / image.height).clamp(0, 1),
+    );
+  }
+
+  ui.Offset display(ui.Offset source) {
+    final d =
+        ui.Offset(source.dx * image.width, source.dy * image.height) - center;
+    return ui.Offset(
+      .5 + (d.dx * c - d.dy * s) * zoom / out.width * (edit.mirror ? -1 : 1),
+      .5 + (d.dy * c + d.dx * s) * zoom / out.height,
     );
   }
 }
@@ -166,7 +322,21 @@ class Timeline {
   }
 
   void commit(Edit edit) {
-    if (mapEquals(current.toJson(), edit.toJson())) return;
+    final last = current;
+    if (last.tone == edit.tone &&
+        last.look == edit.look &&
+        last.strength == edit.strength &&
+        last.turns == edit.turns &&
+        last.mirror == edit.mirror &&
+        last.frame == edit.frame &&
+        last.background == edit.background &&
+        last.wallpaper == edit.wallpaper &&
+        last.border == edit.border &&
+        mapEquals(last.settings, edit.settings) &&
+        listEquals(last.layers, edit.layers) &&
+        listEquals(last.strokes, edit.strokes)) {
+      return;
+    }
     _items.removeRange(_index + 1, _items.length);
     _items.add(edit);
     if (_items.length > 100) {

@@ -1,5 +1,5 @@
 name: engine
-description: "Native tone analysis for Vnedit."
+description: "Photo adjustments, local retouching and tone analysis for Vnedit."
 version: 0.0.1
 
 environment:
@@ -7,5 +7,9 @@ environment:
 
 dependencies:
   code_assets: ^2.0.0
+  ffi: ^2.1.4
   hooks: ^2.2.0
   native_toolchain_c: ^0.19.4
+
+dev_dependencies:
+  flutter_lints: ^6.0.0

@@ -1,5 +1,10 @@
 import 'dart:ui' as ui;
 import 'dart:io';
+import 'dart:convert';
+import 'dart:math' as math;
+
+import 'package:image_picker/image_picker.dart';
+import 'package:share_plus/share_plus.dart' show SharePlus, ShareParams;
 
 import 'package:engine/engine.dart';
 import 'package:material_ui/material_ui.dart';
@@ -7,35 +12,259 @@ import 'package:gal/gal.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'collection_tabs.dart';
+import 'composition.dart';
+import 'curve.dart';
+import 'portrait.dart';
+import 'stage.dart';
 import 'edit.dart';
 import 'projects.dart';
 import 'render.dart';
 import 'text.dart';
 
-enum Tool { adjust, looks, crop, cutout }
+part 'studio_controls.dart';
+part 'studio_io.dart';
+
+enum Tool {
+  adjust('Điều chỉnh', 'Adjust', Icons.tune_rounded),
+  looks('Bộ lọc', 'Filters', Icons.filter_vintage_outlined),
+  crop('Cắt ảnh', 'Crop', Icons.crop_rounded),
+  brush('Cọ sửa', 'Retouch', Icons.brush_outlined),
+  face('Khuôn mặt', 'Face', Icons.face_retouching_natural),
+  cutout('Tách nền AI', 'AI cutout', Icons.auto_awesome_outlined),
+  hsl('Màu HSL', 'HSL', Icons.palette_outlined),
+  curves('Đường cong', 'Curves', Icons.show_chart_rounded),
+  effects('Hiệu ứng', 'Effects', Icons.tonality_rounded),
+  layers('Lớp ảnh', 'Layers', Icons.layers_outlined),
+  border('Viền', 'Border', Icons.crop_square_rounded),
+  recipe('Công thức', 'Recipes', Icons.bookmarks_outlined);
+
+  const Tool(this.vi, this.en, this.icon);
+  final String vi, en;
+  final IconData icon;
+  String label(BuildContext context) => context.tr(vi, en);
+}
 
 class Editor extends StatefulWidget {
   const Editor({
     super.key,
     required this.project,
     this.cutout = false,
+    this.start,
+    this.brush = Brush.push,
     this.preset,
     this.enhance = false,
   });
   final Project project;
   final bool cutout, enhance;
+  final Tool? start;
+  final Brush brush;
   final Look? preset;
   @override
   State<Editor> createState() => _EditorState();
 }
 
 class _EditorState extends State<Editor> {
-  late Tool tool = widget.cutout
-      ? Tool.cutout
-      : widget.preset != null
-      ? Tool.looks
-      : Tool.adjust;
-  int adjustment = 0;
+  late Tool tool =
+      widget.start ??
+      (widget.cutout
+          ? Tool.cutout
+          : widget.preset != null
+          ? Tool.looks
+          : Tool.adjust);
+  int curveIndex = 1;
+  int adjustment = 0, band = 0, channel = 0, selectedLayer = 0;
+  int diameter = 20, opacity = 70, pigment = 0xffde4762;
+  int beautyStrength = 58, faceIndex = 0;
+  Edit? lastPortrait, portraitBase;
+  (int, Beauty)? lastFeature;
+  Edit portraitEdit(int power) {
+    final useBase =
+        identical(history.current, lastPortrait) &&
+        lastFeature == (faceIndex, beauty);
+    final base = useBase ? portraitBase! : history.current;
+    return base.change(
+      strokes: [
+        ...base.strokes,
+        if (power > 0)
+          ...faces[faceIndex].enhance(beauty, power / 100, pigment),
+      ],
+    );
+  }
+
+  void applyPortrait(int power) {
+    final next = portraitEdit(power);
+    if (!identical(history.current, lastPortrait) ||
+        lastFeature != (faceIndex, beauty)) {
+      portraitBase = history.current;
+    }
+    lastFeature = (faceIndex, beauty);
+    lastPortrait = next;
+    beautyStrength = power;
+    apply(next);
+  }
+
+  late Brush brush = widget.brush;
+  List<Portrait> faces = [];
+  Beauty beauty = Beauty.natural;
+  String effect = 'grain', cropKey = 'zoom', layerKey = 'size';
+  bool navigate = false, maskBrush = false, lasso = false;
+  bool get canFill => painting && !brush.warp;
+  bool get filling => canFill && lasso;
+  int? pointer;
+  Offset? cloneSource, dragStart;
+  List<Offset> path = [];
+  final assets = <String, ui.Image>{};
+  final rail = ScrollController();
+  final zoomController = TransformationController();
+  void update(VoidCallback change) => setState(change);
+  double get radius => diameter / 200;
+  bool get painting =>
+      tool == Tool.brush ||
+      (tool == Tool.cutout && maskBrush && edit.needsMask);
+  bool get interacting =>
+      !comparing &&
+      !navigate &&
+      (painting ||
+          tool == Tool.crop ||
+          tool == Tool.layers && edit.layers.isNotEmpty);
+  PhotoViewport get viewport => PhotoViewport(
+    edit,
+    Size(photo!.width.toDouble(), photo!.height.toDouble()),
+  );
+  PhotoLayer? get activeLayer => edit.layers.isEmpty
+      ? null
+      : edit.layers[selectedLayer.clamp(0, edit.layers.length - 1)];
+  Edit layerChange(PhotoLayer layer) {
+    final list = [...edit.layers];
+    list[selectedLayer.clamp(0, list.length - 1)] = layer;
+    return edit.change(layers: list);
+  }
+
+  void selectTool(Tool next) {
+    setState(() {
+      tool = next;
+      comparing = false;
+      navigate = false;
+      maskBrush = false;
+      lasso = false;
+      if (brush.matte) brush = Brush.push;
+      cloneSource = null;
+      path = [];
+      pointer = null;
+      pending = null;
+      zoomController.value = Matrix4.identity();
+    });
+    centerTool();
+  }
+
+  void centerTool() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !rail.hasClients) return;
+      final visible = (rail.position.viewportDimension / tabWidth).round();
+      final target = ((tool.index - visible ~/ 2) * tabWidth).clamp(
+        0.0,
+        rail.position.maxScrollExtent,
+      );
+      if (MediaQuery.disableAnimationsOf(context)) {
+        rail.jumpTo(target);
+      } else {
+        rail.animateTo(
+          target,
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOut,
+        );
+      }
+    });
+  }
+
+  double tabWidth = 84;
+  double widthFor(double width) {
+    final min = 78 * MediaQuery.textScalerOf(context).scale(12) / 12;
+    return width / math.max(1, (width / min).floor());
+  }
+
+  void track(Offset at, Size size, {int? id, bool end = false}) {
+    final unit = Offset(
+      (at.dx / size.width).clamp(0, 1),
+      (at.dy / size.height).clamp(0, 1),
+    );
+    if (id != null) {
+      if (pointer != null) return;
+      pointer = id;
+      dragStart = unit;
+      path = [];
+    }
+    final view = viewport;
+    if (painting) {
+      final point = view.source(unit);
+      if (brush == Brush.clone && cloneSource == null) {
+        if (end) {
+          setState(() {
+            cloneSource = point;
+            pointer = null;
+          });
+        }
+        return;
+      }
+      final last = path.lastOrNull;
+      final distance = last == null ? 1.0 : (last - point).distance;
+      if (distance > .002 || last == null || (end && distance > 0)) {
+        if (path.length >= 1200) {
+          path = [for (int i = 0; i < path.length; i += 2) path[i], path.last];
+        }
+        path.add(point);
+      }
+      if (end) {
+        final points = path;
+        path = [];
+        pointer = null;
+        if (points.isNotEmpty &&
+            (!filling || points.length >= 3) &&
+            (brush != Brush.push || points.length > 1)) {
+          final mark = Stroke(
+            brush,
+            radius,
+            opacity / 100,
+            points,
+            color: pigment,
+            filled: filling,
+            delta: brush == Brush.clone
+                ? cloneSource! - points.first
+                : Offset.zero,
+          );
+          apply(edit.change(strokes: [...edit.strokes, mark]));
+          return;
+        }
+      }
+      setState(() {});
+      return;
+    }
+    final delta = unit - dragStart!;
+    final base = history.current;
+    if (tool == Tool.layers && activeLayer != null) {
+      final center = base.layers[selectedLayer].center + delta;
+      pending = layerChange(
+        activeLayer!.change(
+          center: Offset(center.dx.clamp(0, 1), center.dy.clamp(0, 1)),
+        ),
+      );
+    } else if (tool == Tool.crop) {
+      final shift = view.rawDelta(delta);
+      int pan(String key, double d, double slack) => slack < .01
+          ? 0
+          : (base.value(key) - d / slack * 100).round().clamp(-100, 100);
+      pending = base
+          .set('panX', pan('panX', shift.dx, view.slack.dx))
+          .set('panY', pan('panY', shift.dy, view.slack.dy));
+    }
+    if (end) {
+      pointer = null;
+      apply(edit);
+    } else {
+      setState(() {});
+    }
+  }
+
   Collection collection = Collection.essentials;
   Timeline history = Timeline();
   Edit? pending;
@@ -47,13 +276,22 @@ class _EditorState extends State<Editor> {
   @override
   void initState() {
     super.initState();
+    if (widget.brush == Brush.heal) {
+      opacity = 100;
+      diameter = 10;
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      load();
+      if (mounted) load();
     });
   }
 
   @override
   void dispose() {
+    rail.dispose();
+    zoomController.dispose();
+    for (final a in assets.values) {
+      a.dispose();
+    }
     photo?.dispose();
     mask?.dispose();
     super.dispose();
@@ -64,12 +302,21 @@ class _EditorState extends State<Editor> {
       final saved = await project.read();
       history = Timeline(saved);
       collection = saved.look.collection ?? Collection.essentials;
+      for (final id in saved.images.toSet()) {
+        final asset = await decodePhoto(project.asset(id), limit: 1280);
+        if (!mounted) {
+          asset.dispose();
+          return;
+        }
+        assets[id] = asset;
+      }
       final preview = await decodePhoto(project.source, limit: 2048);
       if (!mounted) {
         preview.dispose();
         return;
       }
       setState(() => photo = preview);
+      centerTool();
       if (!project.thumb.existsSync()) {
         final small = await decodePhoto(project.source, limit: 360);
         try {
@@ -82,7 +329,7 @@ class _EditorState extends State<Editor> {
       if (widget.preset != null) apply(edit.change(look: widget.preset));
       if (widget.enhance) await auto();
       if (!mounted) return;
-      if (saved.background != Backdrop.original || widget.cutout) {
+      if (saved.needsPortrait || widget.cutout) {
         await background(
           widget.cutout ? Backdrop.transparent : saved.background,
         );
@@ -106,6 +353,12 @@ class _EditorState extends State<Editor> {
       if (history.current.look.collection != null) {
         collection = history.current.look.collection!;
       }
+      path = [];
+      pointer = null;
+      selectedLayer = selectedLayer.clamp(
+        0,
+        math.max(0, history.current.layers.length - 1),
+      );
       pending = null;
       comparing = false;
     });
@@ -126,9 +379,17 @@ class _EditorState extends State<Editor> {
     changed();
   }
 
-  Future<void> background(Backdrop value) async {
-    if (value == Backdrop.original || mask != null) {
-      apply(edit.change(background: value));
+  Future<void> background(
+    Backdrop value, {
+    String? wallpaper,
+    bool automatic = false,
+  }) async {
+    final base = edit.set(
+      'manualMask',
+      value == Backdrop.original || automatic ? 0 : edit.value('manualMask'),
+    );
+    if (value == Backdrop.original || mask != null || base.manualMask) {
+      apply(base.change(background: value, wallpaper: wallpaper));
       return;
     }
     setState(() => busy = true);
@@ -139,16 +400,16 @@ class _EditorState extends State<Editor> {
         return;
       }
       mask = m;
-      apply(edit.change(background: value));
+      apply(base.change(background: value, wallpaper: wallpaper));
     } catch (_) {
       if (mounted) {
-        if (edit.background != Backdrop.original) {
+        if (edit.needsPortrait) {
           history = Timeline(edit.change(background: Backdrop.original));
         }
         context.notify(
           context.tr(
-            'Không tách được nền. Vui lòng thử lại.',
-            'Could not separate the background. Please retry.',
+            'Không tách được người. Bạn có thể chọn Tách thủ công.',
+            'Unable to separate the person. Try Manual cutout.',
           ),
         );
       }
@@ -189,55 +450,6 @@ class _EditorState extends State<Editor> {
       if (mounted) {
         context.notify(
           context.tr('Không phân tích được ảnh.', 'Analysis failed.'),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => busy = false);
-    }
-  }
-
-  Future<void> export() async {
-    setState(() => busy = true);
-    try {
-      // Bound single-surface rendering until a tiled exporter is available.
-      final dir = await (await getTemporaryDirectory()).createTemp('export-');
-      try {
-        final file = File(
-          '${dir.path}/Vnedit-${DateTime.now().millisecondsSinceEpoch}.png',
-        );
-        final full = await decodePhoto(project.source, limit: 4096);
-        try {
-          if (!mounted) return;
-          await file.writeAsBytes(await renderPng(full, edit, mask));
-        } finally {
-          full.dispose();
-        }
-        await Gal.putImage(file.path);
-        if (mounted) {
-          context.notify(
-            context.tr(
-              'Đã lưu PNG vào thư viện.',
-              'PNG saved to your library.',
-            ),
-          );
-        }
-      } finally {
-        await dir.delete(recursive: true);
-      }
-    } catch (e) {
-      if (mounted) {
-        final denied =
-            e is GalException && e.type == GalExceptionType.permissionDenied;
-        context.notify(
-          denied
-              ? context.tr(
-                  'Cho phép thêm ảnh trong Cài đặt.',
-                  'Allow photo access in Settings.',
-                )
-              : context.tr(
-                  'Không lưu được ảnh. Kiểm tra dung lượng.',
-                  'Save failed. Check storage.',
-                ),
         );
       }
     } finally {
@@ -370,6 +582,9 @@ class _EditorState extends State<Editor> {
         Expanded(
           child: Center(
             child: InteractiveViewer(
+              transformationController: zoomController,
+              scaleEnabled: !interacting,
+              panEnabled: !interacting,
               maxScale: 6,
               child: AspectRatio(
                 aspectRatio: shown
@@ -380,11 +595,68 @@ class _EditorState extends State<Editor> {
                   label: comparing
                       ? t('Ảnh gốc', 'Original photo')
                       : t('Ảnh đang chỉnh', 'Edited photo'),
-                  child: CustomPaint(
-                    painter: shown.background == Backdrop.transparent
-                        ? const _Checker()
-                        : null,
-                    foregroundPainter: PhotoPainter(image, shown, mask),
+                  child: LayoutBuilder(
+                    builder: (context, box) {
+                      final size = box.biggest;
+                      return Listener(
+                        behavior: HitTestBehavior.opaque,
+                        onPointerDown: (e) {
+                          if (interacting) {
+                            track(e.localPosition, size, id: e.pointer);
+                          }
+                        },
+                        onPointerMove: (e) {
+                          if (e.pointer == pointer && interacting) {
+                            track(e.localPosition, size);
+                          }
+                        },
+                        onPointerUp: (e) {
+                          if (e.pointer == pointer && interacting) {
+                            track(e.localPosition, size, end: true);
+                          }
+                        },
+                        onPointerCancel: (e) {
+                          if (pointer == e.pointer) {
+                            setState(() {
+                              pointer = null;
+                              path = [];
+                              pending = null;
+                            });
+                          }
+                        },
+                        child: ClipRect(
+                          child: CustomPaint(
+                            painter: shown.background == Backdrop.transparent
+                                ? const _Checker()
+                                : null,
+                            foregroundPainter: comparing
+                                ? null
+                                : GuidePainter(
+                                    viewport,
+                                    path,
+                                    radius,
+                                    tool == Tool.face && faces.isNotEmpty
+                                        ? faces[faceIndex].center
+                                        : painting && brush == Brush.clone
+                                        ? cloneSource
+                                        : null,
+                                    tool == Tool.crop && !navigate,
+                                    filling,
+                                    brush == Brush.paint || brush == Brush.tint
+                                        ? Color(pigment)
+                                        : lime,
+                                  ),
+                            child: PhotoStage(
+                              image: image,
+                              edit: edit,
+                              mask: mask,
+                              comparing: comparing,
+                              files: assets,
+                            ),
+                          ),
+                        ),
+                      );
+                    },
                   ),
                 ),
               ),
@@ -400,13 +672,60 @@ class _EditorState extends State<Editor> {
                 icon: const Icon(Icons.restart_alt_rounded),
                 onPressed: () => apply(const Edit()),
               ),
-              const Expanded(
+              if (canFill)
+                Flexible(
+                  child: Tooltip(
+                    message: filling
+                        ? t('Dùng cọ', 'Use brush')
+                        : t('Khoanh vùng', 'Lasso'),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: TextButton.icon(
+                        onPressed: () => setState(() {
+                          lasso = !lasso;
+                          navigate = false;
+                        }),
+                        icon: Icon(
+                          filling
+                              ? Icons.brush_outlined
+                              : Icons.gesture_rounded,
+                          size: 18,
+                        ),
+                        label: Text(
+                          filling
+                              ? t('Dùng cọ', 'Brush')
+                              : t('Khoanh vùng', 'Lasso'),
+                        ),
+                        style: TextButton.styleFrom(
+                          foregroundColor: filling ? lime : Colors.white,
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              Expanded(
                 child: FittedBox(
                   fit: BoxFit.scaleDown,
-                  child: Text(
-                    'PNG  ·  ≤ 4096 px',
-                    style: TextStyle(fontSize: 12, color: muted),
-                  ),
+                  child: painting || tool == Tool.crop || tool == Tool.layers
+                      ? TextButton.icon(
+                          onPressed: () => setState(() => navigate = !navigate),
+                          icon: Icon(
+                            navigate
+                                ? Icons.edit_outlined
+                                : Icons.zoom_in_rounded,
+                            size: 19,
+                          ),
+                          label: Text(
+                            navigate
+                                ? t('Chỉnh tiếp', 'Edit')
+                                : t('Thu phóng', 'Zoom'),
+                          ),
+                        )
+                      : Text(
+                          '${t("Xem", "Preview")} · ${shown.outputSize(image.width, image.height).width.toInt()} × ${shown.outputSize(image.width, image.height).height.toInt()}',
+                          style: const TextStyle(fontSize: 12, color: muted),
+                        ),
                 ),
               ),
               const SizedBox(width: 8),
@@ -464,12 +783,6 @@ class _EditorState extends State<Editor> {
 
   Widget toolbar() {
     final t = context.tr;
-    final labels = [
-      t('Điều chỉnh', 'Adjust'),
-      t('Bộ lọc', 'Filters'),
-      t('Cắt ảnh', 'Crop'),
-      t('Tách nền AI', 'AI cutout'),
-    ];
     return Material(
       color: ink,
       child: Column(
@@ -482,66 +795,86 @@ class _EditorState extends State<Editor> {
             ),
           ),
           const Divider(height: 1, color: Colors.white12),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                for (final item in Tool.values) ...[
-                  if (item.index != 0) const SizedBox(width: 8),
-                  Expanded(
-                    child: Semantics(
-                      button: true,
-                      selected: item == tool,
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(14),
-                        onTap: () => setState(() {
-                          tool = item;
-                          comparing = false;
-                        }),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 4),
-                          child: Column(
-                            children: [
-                              Container(
-                                width: 54,
-                                height: 32,
-                                decoration: BoxDecoration(
-                                  borderRadius: BorderRadius.circular(18),
-                                  color: item == tool
-                                      ? lime
-                                      : Colors.transparent,
-                                ),
-                                child: Icon(
-                                  [
-                                    Icons.tune_rounded,
-                                    Icons.filter_vintage_outlined,
-                                    Icons.crop_rounded,
-                                    Icons.auto_awesome_outlined,
-                                  ][item.index],
-                                  size: 22,
-                                  color: item == tool ? ink : muted,
+          Row(
+            children: [
+              Expanded(
+                child: LayoutBuilder(
+                  builder: (ctx, box) {
+                    tabWidth = widthFor(box.maxWidth);
+                    return SingleChildScrollView(
+                      controller: rail,
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: [
+                          for (final item in Tool.values)
+                            SizedBox(
+                              width: tabWidth,
+                              child: Semantics(
+                                selected: item == tool,
+                                button: true,
+                                child: InkWell(
+                                  onTap: () => selectTool(item),
+                                  borderRadius: BorderRadius.circular(14),
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 9,
+                                    ),
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        AnimatedContainer(
+                                          duration: Duration(
+                                            milliseconds:
+                                                MediaQuery.disableAnimationsOf(
+                                                  context,
+                                                )
+                                                ? 0
+                                                : 160,
+                                          ),
+                                          width: 52,
+                                          height: 32,
+                                          decoration: BoxDecoration(
+                                            color: item == tool
+                                                ? lime
+                                                : Colors.transparent,
+                                            borderRadius: BorderRadius.circular(
+                                              18,
+                                            ),
+                                          ),
+                                          child: Icon(
+                                            item.icon,
+                                            size: 22,
+                                            color: item == tool ? ink : muted,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 5),
+                                        Text(
+                                          item.label(context),
+                                          textAlign: TextAlign.center,
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w600,
+                                            color: item == tool ? lime : muted,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
                                 ),
                               ),
-                              const SizedBox(height: 6),
-                              Text(
-                                labels[item.index],
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                  color: item == tool ? lime : muted,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
+                            ),
+                        ],
                       ),
-                    ),
-                  ),
-                ],
-              ],
-            ),
+                    );
+                  },
+                ),
+              ),
+              IconButton(
+                tooltip: t('Tất cả công cụ', 'All tools'),
+                icon: const Icon(Icons.grid_view_rounded),
+                onPressed: allTools,
+              ),
+            ],
           ),
         ],
       ),
@@ -571,24 +904,35 @@ class _EditorState extends State<Editor> {
   }) => ChoiceChip(
     label: Text(label),
     avatar: avatar,
-    showCheckmark: true,
+    showCheckmark: avatar == null,
     checkmarkColor: ink,
     selected: selected,
     onSelected: (_) => pick(),
     selectedColor: lime,
-    labelStyle: TextStyle(color: selected ? ink : Colors.white),
+    labelStyle: TextStyle(
+      fontFamily: 'BeVietnamPro',
+      color: selected ? ink : Colors.white,
+    ),
   );
 
-  Widget slider(int value, Edit Function(int) update, {double min = -100}) {
+  Widget slider(
+    int value,
+    Edit Function(int) update, {
+    double min = -100,
+    double max = 100,
+    String? caption,
+  }) {
     final t = context.tr;
-    final label = tool == Tool.looks
-        ? edit.look.title
-        : [
-            t('Độ sáng', 'Light'),
-            t('Tương phản', 'Contrast'),
-            t('Bão hòa', 'Saturation'),
-            t('Độ ấm', 'Warmth'),
-          ][adjustment];
+    final label =
+        caption ??
+        (tool == Tool.looks
+            ? edit.look.title
+            : [
+                t('Độ sáng', 'Light'),
+                t('Tương phản', 'Contrast'),
+                t('Bão hòa', 'Saturation'),
+                t('Độ ấm', 'Warmth'),
+              ][adjustment]);
     return Column(
       children: [
         Semantics(
@@ -616,7 +960,7 @@ class _EditorState extends State<Editor> {
                   label: label,
                   child: Slider(
                     min: min,
-                    max: 100,
+                    max: max,
                     value: value.toDouble(),
                     onChanged: (v) => setState(() {
                       comparing = false;
@@ -629,7 +973,7 @@ class _EditorState extends State<Editor> {
               IconButton(
                 tooltip: t('Tăng', 'Increase'),
                 icon: const Icon(Icons.add_circle_outline_rounded),
-                onPressed: value < 100 ? () => apply(update(value + 1)) : null,
+                onPressed: value < max ? () => apply(update(value + 1)) : null,
               ),
             ],
           ),
@@ -725,33 +1069,43 @@ class _EditorState extends State<Editor> {
     ];
     switch (tool) {
       case Tool.adjust:
+        final namesAll = [
+          ...names,
+          ...toneOptions.map((item) => t(item.$2, item.$3)),
+        ];
         return Column(
           children: [
-            slider(
-              [
-                tone.light,
-                tone.contrast,
-                tone.saturation,
-                tone.warmth,
-              ][adjustment],
-              (v) => edit.change(
-                tone: (
-                  light: adjustment == 0 ? v : tone.light,
-                  contrast: adjustment == 1 ? v : tone.contrast,
-                  saturation: adjustment == 2 ? v : tone.saturation,
-                  warmth: adjustment == 3 ? v : tone.warmth,
+            if (adjustment >= 4)
+              settingSlider(
+                toneOptions[adjustment - 4],
+                min: toneOptions[adjustment - 4].$1 == "noise" ? 0 : -100,
+              )
+            else
+              slider(
+                [
+                  tone.light,
+                  tone.contrast,
+                  tone.saturation,
+                  tone.warmth,
+                ][adjustment],
+                (v) => edit.change(
+                  tone: (
+                    light: adjustment == 0 ? v : tone.light,
+                    contrast: adjustment == 1 ? v : tone.contrast,
+                    saturation: adjustment == 2 ? v : tone.saturation,
+                    warmth: adjustment == 3 ? v : tone.warmth,
+                  ),
                 ),
               ),
-            ),
             strip([
               ActionChip(
                 avatar: const Icon(Icons.auto_fix_high, size: 17),
                 label: Text(t('Tự động', 'Auto')),
                 onPressed: auto,
               ),
-              for (int i = 0; i < names.length; i++)
+              for (int i = 0; i < namesAll.length; i++)
                 option(
-                  names[i],
+                  namesAll[i],
                   adjustment == i,
                   () => setState(() => adjustment = i),
                 ),
@@ -797,71 +1151,48 @@ class _EditorState extends State<Editor> {
           ],
         );
       case Tool.crop:
-        return Column(
-          children: [
-            Wrap(
-              alignment: WrapAlignment.center,
-              children: [
-                TextButton.icon(
-                  onPressed: () => apply(edit.change(turns: edit.turns + 1)),
-                  icon: const Icon(Icons.rotate_right),
-                  label: Text(t('Xoay', 'Rotate')),
-                ),
-                TextButton.icon(
-                  onPressed: () => apply(edit.change(mirror: !edit.mirror)),
-                  icon: const Icon(Icons.flip),
-                  label: Text(t('Lật', 'Flip')),
-                ),
-              ],
-            ),
-            strip([
-              for (final frame in Frame.values)
-                option(
-                  [
-                    t('Gốc', 'Original'),
-                    '1:1',
-                    '4:5',
-                    '16:9',
-                    '9:16',
-                  ][frame.index],
-                  edit.frame == frame,
-                  () => apply(edit.change(frame: frame)),
-                ),
-            ]),
-          ],
-        );
+        return cropPanel();
       case Tool.cutout:
+        return mattePanel();
+      case Tool.brush:
+        return brushPanel();
+      case Tool.face:
+        return portraitPanel();
+      case Tool.layers:
+        return layerPanel();
+      case Tool.curves:
+        final curveControls = toneOptions.sublist(8, 11);
         return Column(
           children: [
-            SizedBox(
-              height: 48,
-              child: Center(
-                child: Text(
-                  t('Tách người trên thiết bị', 'On-device portrait cutout'),
-                ),
-              ),
+            ToneCurve(
+              edit: edit,
+              preview: (v) => setState(() => pending = v),
+              commit: (e) => apply(pending ?? e),
             ),
+            settingSlider(curveControls[curveIndex]),
             strip([
-              for (final bg in Backdrop.values)
+              for (final (i, item) in curveControls.indexed)
                 option(
-                  [
-                    t('Gốc', 'Original'),
-                    t('Trong suốt', 'Clear'),
-                    t('Trắng', 'Paper'),
-                    t('Trời', 'Sky'),
-                    t('Hồng', 'Rose'),
-                    t('Bạc hà', 'Mint'),
-                    t('Đen', 'Ink'),
-                  ][bg.index],
-                  edit.background == bg,
-                  () => background(bg),
-                  avatar: bg.index < 2
-                      ? null
-                      : CircleAvatar(backgroundColor: bg.color),
+                  t(item.$2, item.$3),
+                  i == curveIndex,
+                  () => setState(() => curveIndex = i),
                 ),
+              action(
+                Icons.restore_rounded,
+                t('Đặt lại', 'Reset'),
+                () => apply(edit.set('black', 0).set('mid', 0).set('white', 0)),
+              ),
             ]),
           ],
         );
+      case Tool.effects:
+        return fxPanel();
+      case Tool.hsl:
+        return hslPanel();
+      case Tool.border:
+        return borderPanel();
+      case Tool.recipe:
+        return recipePanel();
     }
   }
 }

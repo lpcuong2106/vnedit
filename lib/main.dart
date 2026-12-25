@@ -8,6 +8,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart';
 
 import 'collection_tabs.dart';
+import 'capture.dart';
+import 'collage.dart';
 import 'edit.dart';
 import 'editor.dart';
 import 'projects.dart';
@@ -60,6 +62,28 @@ class _VneditState extends State<Vnedit> {
         brightness: Brightness.dark,
         primary: lime,
         onPrimary: ink,
+      ),
+      chipTheme: ChipThemeData(
+        backgroundColor: surface,
+        selectedColor: lime,
+        checkmarkColor: ink,
+        labelStyle: const TextStyle(
+          fontFamily: "BeVietnamPro",
+          fontWeight: FontWeight.w600,
+          fontSize: 13,
+        ),
+        side: const BorderSide(color: Colors.white12),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          minimumSize: const Size(64, 48),
+          textStyle: const TextStyle(
+            fontFamily: 'BeVietnamPro',
+            fontWeight: FontWeight.w700,
+            fontSize: 14,
+          ),
+        ),
       ),
       sliderTheme: const SliderThemeData(
         trackHeight: 3,
@@ -132,11 +156,59 @@ class _HomeState extends State<Home> {
     }
   }
 
+  Future<void> capture() async {
+    if (busy) return;
+    final result = await Navigator.of(
+      context,
+    ).push<CaptureResult>(MaterialPageRoute(builder: (_) => const Capture()));
+    if (!mounted || result == null) return;
+    await open(
+      recovered: result.file,
+      source: ImageSource.camera,
+      preset: result.look == Look.original ? null : result.look,
+    );
+  }
+
+  Future<void> collage() async {
+    if (busy) return;
+    setState(() => busy = true);
+    Project? result;
+    try {
+      final images = await picker.pickMultiImage(
+        limit: 9,
+        requestFullMetadata: false,
+      );
+      if (!mounted || images.isEmpty) return;
+      if (images.length < 2 || images.length > 9) {
+        context.notify(
+          context.tr('Chọn từ 2 đến 9 ảnh.', 'Choose 2–9 photos.'),
+        );
+        return;
+      }
+      result = await Navigator.of(context).push<Project>(
+        MaterialPageRoute(
+          builder: (_) => Collage([for (final i in images) File(i.path)]),
+        ),
+      );
+    } catch (_) {
+      if (mounted) {
+        context.notify(
+          context.tr('Không mở được ảnh.', 'Unable to load photos.'),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+    if (mounted && result != null) await open(draft: result);
+  }
+
   Future<void> open({
     Project? draft,
     XFile? recovered,
     ImageSource source = ImageSource.gallery,
     bool cutout = false,
+    Tool? start,
+    Brush brush = Brush.push,
     bool enhance = false,
     Look? preset,
     bool sample = false,
@@ -170,6 +242,8 @@ class _HomeState extends State<Home> {
           builder: (_) => Editor(
             project: project,
             cutout: cutout,
+            start: start,
+            brush: brush,
             enhance: enhance,
             preset: preset,
           ),
@@ -328,8 +402,8 @@ class _HomeState extends State<Home> {
                                     constraints: BoxConstraints(
                                       minHeight:
                                           (MediaQuery.sizeOf(context).width *
-                                                  .57)
-                                              .clamp(190, 310),
+                                                  .51)
+                                              .clamp(162, 300),
                                     ),
                                     alignment: Alignment.bottomLeft,
                                     padding: const EdgeInsets.all(18),
@@ -383,27 +457,86 @@ class _HomeState extends State<Home> {
                               ),
                             ),
                             const SizedBox(height: 14),
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                quick(
-                                  Icons.camera_alt_outlined,
-                                  t('Chụp ảnh', 'Camera'),
-                                  () => open(source: ImageSource.camera),
+                            Material(
+                              color: surface,
+                              borderRadius: BorderRadius.circular(24),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 4,
+                                  vertical: 6,
                                 ),
-                                const SizedBox(width: 8),
-                                quick(
-                                  Icons.auto_awesome_outlined,
-                                  t('Tách nền AI', 'AI cutout'),
-                                  () => open(cutout: true),
+                                child: Column(
+                                  children: [
+                                    Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        quick(
+                                          Icons.face_retouching_natural,
+                                          t('Khuôn mặt', 'Face'),
+                                          () => open(start: Tool.face),
+                                        ),
+                                        quick(
+                                          Icons.pan_tool_alt_outlined,
+                                          t('Bóp mặt', 'Reshape'),
+                                          () => open(start: Tool.brush),
+                                        ),
+                                        quick(
+                                          Icons.blur_circular_rounded,
+                                          t('Mịn da', 'Smooth'),
+                                          () => open(
+                                            start: Tool.brush,
+                                            brush: Brush.smooth,
+                                          ),
+                                        ),
+                                        quick(
+                                          Icons.auto_fix_high_rounded,
+                                          t('Xóa vật thể', 'Remove'),
+                                          () => open(
+                                            start: Tool.brush,
+                                            brush: Brush.heal,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const Padding(
+                                      padding: EdgeInsets.symmetric(
+                                        horizontal: 14,
+                                      ),
+                                      child: Divider(
+                                        height: 9,
+                                        color: Colors.white10,
+                                      ),
+                                    ),
+                                    Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        quick(
+                                          Icons.camera_alt_outlined,
+                                          t('Chụp ảnh', 'Camera'),
+                                          capture,
+                                        ),
+                                        quick(
+                                          Icons.auto_awesome_outlined,
+                                          t('Tách nền AI', 'AI cutout'),
+                                          () => open(cutout: true),
+                                        ),
+                                        quick(
+                                          Icons.dashboard_outlined,
+                                          t('Ghép ảnh', 'Collage'),
+                                          collage,
+                                        ),
+                                        quick(
+                                          Icons.tune_rounded,
+                                          t('Tự chỉnh', 'Auto tone'),
+                                          () => open(enhance: true),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
                                 ),
-                                const SizedBox(width: 8),
-                                quick(
-                                  Icons.auto_fix_high_outlined,
-                                  t('Tự chỉnh', 'Auto tone'),
-                                  () => open(enhance: true),
-                                ),
-                              ],
+                              ),
                             ),
                             section(t('Bộ lọc', 'Filters')),
                             CollectionTabs(
@@ -623,16 +756,16 @@ class _HomeState extends State<Home> {
       child: InkWell(
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 4),
+          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 2),
           child: Column(
             children: [
-              Icon(icon, color: lime, size: 26),
+              Icon(icon, color: lime, size: 25),
               const SizedBox(height: 10),
               Text(
                 label,
                 style: const TextStyle(
                   fontWeight: FontWeight.w600,
-                  fontSize: 13,
+                  fontSize: 12,
                 ),
                 textAlign: TextAlign.center,
               ),

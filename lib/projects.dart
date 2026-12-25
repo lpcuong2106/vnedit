@@ -8,6 +8,19 @@ import 'edit.dart';
 class Project {
   Project(this.folder);
   final Directory folder;
+  File asset(String id) {
+    if (!RegExp(r'^asset-[0-9]+$').hasMatch(id)) {
+      throw FormatException('Invalid project asset');
+    }
+    return File('${folder.path}/$id');
+  }
+
+  Future<String> addAsset(String path) async {
+    final id = 'asset-${DateTime.now().microsecondsSinceEpoch}';
+    await File(path).copy(asset(id).path);
+    return id;
+  }
+
   File get source => File('${folder.path}/original');
   File get recipe => File('${folder.path}/edit.json');
   File get thumb => File('${folder.path}/thumb.png');
@@ -51,7 +64,7 @@ class Project {
   // Small, atomic snapshots. Only write at the end of a gesture.
   void save(Edit edit) {
     final tmp = File('${recipe.path}.tmp');
-    tmp.writeAsStringSync(jsonEncode({'version': 1, 'edit': edit.toJson()}));
+    tmp.writeAsStringSync(jsonEncode({'version': 2, 'edit': edit.toJson()}));
     tmp.renameSync(recipe.path);
   }
 }
