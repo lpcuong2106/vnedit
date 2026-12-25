@@ -1,0 +1,11 @@
+name: engine
+description: "Native tone analysis for Vnedit."
+version: 0.0.1
+
+environment:
+  sdk: ^3.14.4
+
+dependencies:
+  code_assets: ^2.0.0
+  hooks: ^2.2.0
+  native_toolchain_c: ^0.19.4
