@@ -177,13 +177,18 @@ class _EditorState extends State<Editor> {
     setState(() => busy = true);
     try {
       // Bound single-surface rendering until a tiled exporter is available.
-      final full = await decodePhoto(project.source, limit: 4096);
       final dir = await (await getTemporaryDirectory()).createTemp('export-');
       try {
         final file = File(
           '${dir.path}/Vnedit-${DateTime.now().millisecondsSinceEpoch}.png',
         );
-        await file.writeAsBytes(await renderPng(full, edit, mask));
+        final full = await decodePhoto(project.source, limit: 4096);
+        try {
+          if (!mounted) return;
+          await file.writeAsBytes(await renderPng(full, edit, mask));
+        } finally {
+          full.dispose();
+        }
         await Gal.putImage(file.path);
         if (mounted) {
           context.notify(
@@ -194,7 +199,6 @@ class _EditorState extends State<Editor> {
           );
         }
       } finally {
-        full.dispose();
         await dir.delete(recursive: true);
       }
     } catch (e) {
@@ -300,10 +304,18 @@ class _EditorState extends State<Editor> {
                           onPressed: () => apply(const Edit()),
                           child: Text(t('Đặt lại', 'Reset')),
                         ),
-                        const Spacer(),
-                        const Text(
-                          'PNG  ·  ≤ 4096 px',
-                          style: TextStyle(fontSize: 11, color: Colors.white60),
+                        const Expanded(
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerRight,
+                            child: Text(
+                              'PNG  ·  ≤ 4096 px',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: Colors.white60,
+                              ),
+                            ),
+                          ),
                         ),
                         const SizedBox(width: 8),
                         Listener(
