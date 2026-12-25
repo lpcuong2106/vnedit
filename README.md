@@ -1,15 +1,15 @@
 # Vnedit
 
-Trình chỉnh ảnh Flutter cho Android và iOS. Bản thử nghiệm 0.1 lưu dự án trên thiết bị, không cần đăng nhập, máy chủ, khóa API hay gói trả phí.
+Trình chỉnh ảnh Flutter cho Android và iOS. Bản thử nghiệm 0.2 lưu dự án trên thiết bị, không cần đăng nhập, máy chủ, khóa API hay gói trả phí.
 
 ![Trang chủ, xem trước bộ lọc và tinh chỉnh ánh sáng](docs/images/vnedit.jpg)
 
-Ảnh chụp từ giao diện Flutter ở kích thước 390 × 844. Ảnh mẫu và font Be Vietnam Pro được đóng gói sẵn để hoạt động ngoại tuyến. [Nguồn tài nguyên](assets/CREDITS.md).
+Ảnh giao diện được dựng bằng Flutter widget test trên Linux ở kích thước 390 × 844. Ảnh mẫu và font Be Vietnam Pro được đóng gói sẵn để hoạt động ngoại tuyến. [Nguồn tài nguyên](assets/CREDITS.md).
 
 ## Dùng thử
 
 1. Chọn **Chỉnh ảnh** để mở thư viện, **Chụp ảnh** để mở camera hệ thống hoặc **Tách nền AI** để tạo PNG chân dung.
-2. Trong **Điều chỉnh**, chạm **Tự động** hoặc kéo các thanh độ sáng, tương phản, bão hòa và độ ấm. Có 5 bộ lọc tùy chỉnh cường độ. Giữ biểu tượng so sánh để xem ảnh gốc.
+2. Trong **Điều chỉnh**, chạm **Tự động** hoặc kéo các thanh độ sáng, tương phản, bão hòa và độ ấm. Trong **Bộ lọc**, vuốt hàng tên nhóm để xem đủ 6 nhóm, chọn màu và chỉnh cường độ từ 0 đến 100%.
 3. **Cắt ảnh** hỗ trợ cắt giữa theo tỷ lệ, xoay và lật. Phóng to bằng hai ngón tay chỉ thay đổi phần xem trước.
 4. **Tách nền AI** dùng ML Kit Selfie Segmentation trên máy để chọn người, thay nền bằng màu hoặc giữ nền trong suốt. Công cụ này dành cho ảnh có người.
 5. Nhấn **Lưu** để tạo PNG mới trong thư viện. Ảnh nguồn được giữ nguyên. Bản nháp lưu bản sao ảnh và công thức mới nhất trên thiết bị. Xóa nháp để giải phóng dung lượng. Gỡ ứng dụng có thể làm mất bản nháp.
@@ -17,6 +17,21 @@ Trình chỉnh ảnh Flutter cho Android và iOS. Bản thử nghiệm 0.1 lưu 
 Để thử mà không mở thư viện, chọn một bộ lọc trên trang chủ rồi chọn **Thử trên ảnh mẫu**. Trong trình chỉnh sửa, có thể chạm **Ảnh gốc** để chuyển qua lại hoặc nhấn giữ để so sánh tạm thời. Nút − và + chỉnh từng đơn vị. Khi xoay ngang, bảng công cụ chuyển sang bên cạnh ảnh nếu đủ chỗ.
 
 Chuyển giữa tiếng Việt và tiếng Anh bằng nút ngôn ngữ ở trang chủ.
+
+## 30 bộ lọc ngoại tuyến
+
+Mỗi hàng trong [bảng so sánh màu](docs/images/filters.jpg) dùng cùng một ảnh mẫu. Cột đầu là ảnh gốc, 5 cột còn lại là kết quả ở 100% từ Flutter Canvas.
+
+| Nhóm | Bộ lọc | Gợi ý thử |
+|---|---|---|
+| Cơ bản | Amber, Jade, Dusk, Mono, Fade | Amber 50% cho nắng chiều |
+| Chân dung | Petal, Silk, Peach, Pearl, Latte | Petal 45% cho sắc hồng nhẹ, Pearl 35% cho ánh sáng lạnh |
+| Film | Honey, Matcha, Polaroid, Retro 90, Silver | Matcha 60% cho tán lá, Silver cho ảnh đơn sắc ấm |
+| Điện ảnh | Riviera, Pine, Slate, Mars, Noir | Riviera 65% cho vùng tối xanh và vùng sáng ấm |
+| Du lịch | Aqua, Alpine, Island, Sunset, Hạ Long | Aqua 60% cho biển, Hạ Long 70% cho núi mờ sương |
+| Đêm phố | Neon, Cyan, Violet, Tungsten, Midnight | Neon 55% cho bảng đèn, Midnight 75% cho tông xanh trầm |
+
+Chuyển nhóm chỉ thay đổi danh sách xem trước. Chọn **Gốc** trong hàng bộ lọc để bỏ màu và giữ phần chỉnh thủ công. Mã bộ lọc và cường độ lưu cùng bản nháp. Vnedit 0.2 đọc được 5 bộ lọc cũ của 0.1.
 
 ## Chạy từ mã nguồn
 

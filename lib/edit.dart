@@ -3,7 +3,8 @@ import "package:flutter/foundation.dart" show mapEquals;
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
-enum Look { original, amber, jade, dusk, mono, faded }
+import 'looks.dart';
+export 'looks.dart';
 
 enum Frame { original, square, portrait, wide, story }
 
@@ -93,12 +94,12 @@ class Edit {
   // Compose the preset and user adjustments into one GPU color pass.
   List<double> get matrix {
     final (lift, curve, chroma, heat) = switch (look) {
-      Look.original => (0, 0, 0, 0),
       Look.amber => (9, 9, 14, 42),
       Look.jade => (4, 16, 21, -24),
       Look.dusk => (-8, 28, -15, -38),
       Look.mono => (0, 24, -100, 0),
       Look.faded => (12, -23, -28, 18),
+      _ => (0, 0, 0, 0),
     };
     final mix = strength / 100;
     final c = 1 + (tone.contrast + curve * mix) / 130;
@@ -108,7 +109,7 @@ class Edit {
     final r = c * (1 - s) * 0.2126,
         g = c * (1 - s) * 0.7152,
         blue = c * (1 - s) * 0.0722;
-    return [
+    final base = <double>[
       r + c * s,
       g,
       blue,
@@ -130,6 +131,7 @@ class Edit {
       1,
       0,
     ];
+    return look.grade?.apply(base, mix) ?? base;
   }
 
   ui.Size outputSize(int width, int height) {
@@ -173,11 +175,4 @@ class Timeline {
       _index++;
     }
   }
-}
-
-extension Preset on Look {
-  String get title =>
-      const ['Original', 'Amber', 'Jade', 'Dusk', 'Mono', 'Fade'][index];
-  String get asset =>
-      'assets/${const ['lake', 'dunes', 'forest', 'city', 'lake', 'beach'][index]}.jpg';
 }

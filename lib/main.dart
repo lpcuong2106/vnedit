@@ -7,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart';
 
+import 'collection_tabs.dart';
 import 'edit.dart';
 import 'editor.dart';
 import 'projects.dart';
@@ -87,6 +88,7 @@ class Home extends StatefulWidget {
 
 class _HomeState extends State<Home> {
   final picker = ImagePicker();
+  Collection collection = Collection.essentials;
   List<Project> projects = [];
   bool busy = false;
   @override
@@ -258,6 +260,7 @@ class _HomeState extends State<Home> {
   @override
   Widget build(BuildContext context) {
     final t = context.tr;
+    final looks = collection.looks;
     return Scaffold(
       body: SafeArea(
         child: Center(
@@ -403,6 +406,12 @@ class _HomeState extends State<Home> {
                               ],
                             ),
                             section(t('Bộ lọc', 'Filters')),
+                            CollectionTabs(
+                              selected: collection,
+                              onChanged: (value) =>
+                                  setState(() => collection = value),
+                            ),
+                            const SizedBox(height: 12),
                           ],
                         ),
                       ),
@@ -412,11 +421,12 @@ class _HomeState extends State<Home> {
                           child: ListView.separated(
                             padding: const EdgeInsets.symmetric(horizontal: 20),
                             scrollDirection: Axis.horizontal,
-                            itemCount: Look.values.length - 1,
+                            key: ValueKey(collection),
+                            itemCount: looks.length,
                             separatorBuilder: (_, index) =>
                                 const SizedBox(width: 12),
                             itemBuilder: (_, i) {
-                              final look = Look.values[i + 1];
+                              final look = looks[i];
                               return SizedBox(
                                 width: 120,
                                 child: Material(

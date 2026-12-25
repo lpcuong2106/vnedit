@@ -51,6 +51,22 @@ void main() {
     await tester.tap(find.text('Amber'));
     await tester.pumpAndSettle();
     expect((await tester.runAsync(project.read))?.look, Look.amber);
+    await tester.tap(find.text('Portrait'));
+    await tester.pumpAndSettle();
+    expect((await tester.runAsync(project.read))?.look, Look.amber);
+    await tester.tap(find.text('Petal'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Decrease'));
+    await tester.pumpAndSettle();
+    final saved = await tester.runAsync(project.read);
+    expect(saved?.look, Look.petal);
+    expect(saved?.strength, 99);
+    expect(saved?.tone.light, 1);
+    await tester.tap(find.byTooltip('Undo'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Undo'));
+    await tester.pumpAndSettle();
+    expect((await tester.runAsync(project.read))?.look, Look.amber);
     for (final size in [
       const Size(320, 568),
       const Size(844, 390),

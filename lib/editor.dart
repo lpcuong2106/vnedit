@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:gal/gal.dart';
 import 'package:path_provider/path_provider.dart';
 
+import 'collection_tabs.dart';
 import 'edit.dart';
 import 'projects.dart';
 import 'render.dart';
@@ -35,6 +36,7 @@ class _EditorState extends State<Editor> {
       ? Tool.looks
       : Tool.adjust;
   int adjustment = 0;
+  Collection collection = Collection.essentials;
   Timeline history = Timeline();
   Edit? pending;
   Edit get edit => pending ?? history.current;
@@ -61,6 +63,7 @@ class _EditorState extends State<Editor> {
     try {
       final saved = await project.read();
       history = Timeline(saved);
+      collection = saved.look.collection ?? Collection.essentials;
       final preview = await decodePhoto(project.source, limit: 2048);
       if (!mounted) {
         preview.dispose();
@@ -100,6 +103,9 @@ class _EditorState extends State<Editor> {
 
   void changed() {
     setState(() {
+      if (history.current.look.collection != null) {
+        collection = history.current.look.collection!;
+      }
       pending = null;
       comparing = false;
     });
@@ -576,7 +582,7 @@ class _EditorState extends State<Editor> {
   Widget slider(int value, Edit Function(int) update, {double min = -100}) {
     final t = context.tr;
     final label = tool == Tool.looks
-        ? t('Cường độ', 'Strength')
+        ? edit.look.title
         : [
             t('Độ sáng', 'Light'),
             t('Tương phản', 'Contrast'),
@@ -639,7 +645,9 @@ class _EditorState extends State<Editor> {
       button: true,
       child: InkWell(
         borderRadius: BorderRadius.circular(12),
-        onTap: () => apply(edit.change(look: look, strength: 100)),
+        onTap: active
+            ? null
+            : () => apply(edit.change(look: look, strength: 100)),
         child: SizedBox(
           width: 76,
           child: Column(
@@ -660,7 +668,7 @@ class _EditorState extends State<Editor> {
                     children: [
                       ColorFiltered(
                         colorFilter: ColorFilter.matrix(
-                          Edit(look: look).matrix,
+                          edit.change(look: look, strength: 100).matrix,
                         ),
                         child: RawImage(
                           image: photo,
@@ -755,7 +763,7 @@ class _EditorState extends State<Editor> {
           children: [
             if (edit.look == Look.original)
               SizedBox(
-                height: 48,
+                height: 68,
                 child: Center(
                   child: Text(
                     t(
@@ -767,12 +775,18 @@ class _EditorState extends State<Editor> {
               )
             else
               slider(edit.strength, (v) => edit.change(strength: v), min: 0),
+            CollectionTabs(
+              selected: collection,
+              onChanged: (value) => setState(() => collection = value),
+            ),
+            const SizedBox(height: 8),
             SingleChildScrollView(
+              key: ValueKey(collection),
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 12),
               child: Row(
                 children: [
-                  for (final look in Look.values)
+                  for (final look in [Look.original, ...collection.looks])
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 4),
                       child: previewFilter(look),
