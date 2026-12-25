@@ -117,4 +117,20 @@ void main() {
     expect(find.text('AI cutout'), findsOneWidget);
     expect(find.text('Edit photo'), findsOneWidget);
   });
+  testWidgets('Filter chooser offers a sample before requesting photos', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const ui.Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(const Vnedit(language: 'vi'));
+    await tester.pumpAndSettle();
+
+    final filter = find.bySemanticsLabel(RegExp('Chọn bộ lọc Amber'));
+    expect(filter, findsOneWidget);
+    await tester.tap(filter);
+    await tester.pumpAndSettle();
+    expect(find.text('Dùng với ảnh của tôi'), findsOneWidget);
+    expect(find.text('Thử trên ảnh mẫu'), findsOneWidget);
+  });
 }

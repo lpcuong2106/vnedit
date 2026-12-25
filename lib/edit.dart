@@ -174,3 +174,10 @@ class Timeline {
     }
   }
 }
+
+extension Preset on Look {
+  String get title =>
+      const ['Original', 'Amber', 'Jade', 'Dusk', 'Mono', 'Fade'][index];
+  String get asset =>
+      'assets/${const ['lake', 'dunes', 'forest', 'city', 'lake', 'beach'][index]}.jpg';
+}

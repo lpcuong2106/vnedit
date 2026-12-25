@@ -2,6 +2,10 @@
 
 Trình chỉnh ảnh Flutter cho Android và iOS. Bản thử nghiệm 0.1 lưu dự án trên thiết bị, không cần đăng nhập, máy chủ, khóa API hay gói trả phí.
 
+![Trang chủ, xem trước bộ lọc và tinh chỉnh ánh sáng](docs/images/vnedit.jpg)
+
+Ảnh chụp từ giao diện Flutter ở kích thước 390 × 844. Ảnh mẫu và font Be Vietnam Pro được đóng gói sẵn để hoạt động ngoại tuyến. [Nguồn tài nguyên](assets/CREDITS.md).
+
 ## Dùng thử
 
 1. Chọn **Chỉnh ảnh** để mở thư viện, **Chụp ảnh** để mở camera hệ thống hoặc **Tách nền AI** để tạo PNG chân dung.
@@ -9,6 +13,8 @@ Trình chỉnh ảnh Flutter cho Android và iOS. Bản thử nghiệm 0.1 lưu 
 3. **Cắt ảnh** hỗ trợ cắt giữa theo tỷ lệ, xoay và lật. Phóng to bằng hai ngón tay chỉ thay đổi phần xem trước.
 4. **Tách nền AI** dùng ML Kit Selfie Segmentation trên máy để chọn người, thay nền bằng màu hoặc giữ nền trong suốt. Công cụ này dành cho ảnh có người.
 5. Nhấn **Lưu** để tạo PNG mới trong thư viện. Ảnh nguồn được giữ nguyên. Bản nháp lưu bản sao ảnh và công thức mới nhất trên thiết bị. Xóa nháp để giải phóng dung lượng. Gỡ ứng dụng có thể làm mất bản nháp.
+
+Để thử mà không mở thư viện, chọn một bộ lọc trên trang chủ rồi chọn **Thử trên ảnh mẫu**. Trong trình chỉnh sửa, có thể chạm **Ảnh gốc** để chuyển qua lại hoặc nhấn giữ để so sánh tạm thời. Nút − và + chỉnh từng đơn vị. Khi xoay ngang, bảng công cụ chuyển sang bên cạnh ảnh nếu đủ chỗ.
 
 Chuyển giữa tiếng Việt và tiếng Anh bằng nút ngôn ngữ ở trang chủ.
 

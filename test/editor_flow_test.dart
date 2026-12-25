@@ -29,6 +29,15 @@ void main() {
     }
     await tester.pumpAndSettle();
     expect(find.text('Adjust'), findsOneWidget);
+    await tester.tap(find.byTooltip('Increase'));
+    await tester.pumpAndSettle();
+    expect((await tester.runAsync(project.read))?.tone.light, 1);
+    await tester.tap(find.text('Original'));
+    await tester.pumpAndSettle();
+    expect(find.text('Edited'), findsOneWidget);
+    await tester.tap(find.text('Edited'));
+    await tester.pumpAndSettle();
+    expect(find.text('Original'), findsOneWidget);
     await tester.tap(find.text('Crop'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Rotate'));
@@ -42,5 +51,16 @@ void main() {
     await tester.tap(find.text('Amber'));
     await tester.pumpAndSettle();
     expect((await tester.runAsync(project.read))?.look, Look.amber);
+    for (final size in [
+      const Size(320, 568),
+      const Size(844, 390),
+      const Size(1024, 768),
+      const Size(768, 1024),
+    ]) {
+      tester.view.physicalSize = size;
+      await tester.pumpAndSettle();
+      expect(find.text('Filters').hitTestable(), findsOneWidget);
+      expect(find.text('Save').hitTestable(), findsOneWidget);
+    }
   });
 }

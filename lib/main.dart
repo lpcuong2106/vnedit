@@ -4,12 +4,21 @@ import 'package:material_ui/material_ui.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 
+import 'package:flutter/services.dart';
+import 'package:flutter/foundation.dart';
+
+import 'edit.dart';
 import 'editor.dart';
 import 'projects.dart';
 import 'text.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  LicenseRegistry.addLicense(() async* {
+    yield LicenseEntryWithLineBreaks([
+      'Be Vietnam Pro',
+    ], await rootBundle.loadString('assets/fonts/OFL.txt'));
+  });
   final settings = File(
     '${(await getApplicationSupportDirectory()).path}/language',
   );
@@ -37,6 +46,12 @@ class _VneditState extends State<Vnedit> {
     localizationsDelegates: GlobalMaterialLocalizations.delegates,
     locale: language == null ? null : Locale(language!),
     theme: ThemeData(
+      fontFamily: 'BeVietnamPro',
+      iconButtonTheme: const IconButtonThemeData(
+        style: ButtonStyle(
+          minimumSize: WidgetStatePropertyAll(Size.square(48)),
+        ),
+      ),
       brightness: Brightness.dark,
       scaffoldBackgroundColor: ink,
       colorScheme: ColorScheme.fromSeed(
@@ -120,10 +135,25 @@ class _HomeState extends State<Home> {
     XFile? recovered,
     ImageSource source = ImageSource.gallery,
     bool cutout = false,
+    bool enhance = false,
+    Look? preset,
+    bool sample = false,
   }) async {
     if (busy) return;
     setState(() => busy = true);
     try {
+      if (sample && preset != null) {
+        final data = await rootBundle.load(preset.asset);
+        final dir = await (await getTemporaryDirectory()).createTemp('sample-');
+        try {
+          final input = await File('${dir.path}/sample.jpg').writeAsBytes(
+            data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+          );
+          draft = await Project.create(input.path);
+        } finally {
+          await dir.delete(recursive: true);
+        }
+      }
       if (draft == null) {
         final image =
             recovered ??
@@ -135,7 +165,12 @@ class _HomeState extends State<Home> {
       final project = draft;
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
-          builder: (_) => Editor(project: project, cutout: cutout),
+          builder: (_) => Editor(
+            project: project,
+            cutout: cutout,
+            enhance: enhance,
+            preset: preset,
+          ),
         ),
       );
       await refresh();
@@ -188,245 +223,446 @@ class _HomeState extends State<Home> {
     }
   }
 
+  Future<void> choosePreset(Look look) async {
+    final sample = await showModalBottomSheet<bool>(
+      context: context,
+      showDragHandle: true,
+      backgroundColor: surface,
+      useSafeArea: true,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(look.title, style: heading),
+              const SizedBox(height: 16),
+              ListTile(
+                leading: const Icon(Icons.photo_library_outlined, color: lime),
+                title: Text(ctx.tr('Dùng với ảnh của tôi', 'Use my photo')),
+                onTap: () => Navigator.pop(ctx, false),
+              ),
+              ListTile(
+                leading: const Icon(Icons.landscape_outlined, color: lime),
+                title: Text(ctx.tr('Thử trên ảnh mẫu', 'Try sample photo')),
+                onTap: () => Navigator.pop(ctx, true),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (mounted && sample != null) await open(preset: look, sample: sample);
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = context.tr;
     return Scaffold(
       body: SafeArea(
-        child: AbsorbPointer(
-          absorbing: busy,
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(20, 14, 20, 36),
-            children: [
-              Row(
-                children: [
-                  const Icon(Icons.filter_vintage, size: 31, color: lime),
-                  const SizedBox(width: 8),
-                  const Expanded(
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        'Vnedit',
-                        style: TextStyle(
-                          fontSize: 30,
-                          fontWeight: FontWeight.w900,
-                          letterSpacing: -1.6,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 820),
+            child: Stack(
+              children: [
+                AbsorbPointer(
+                  absorbing: busy,
+                  child: CustomScrollView(
+                    slivers: [
+                      SliverPadding(
+                        padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+                        sliver: SliverList.list(
+                          children: [
+                            Row(
+                              children: [
+                                const _Mark(),
+                                const SizedBox(width: 10),
+                                const Expanded(
+                                  child: FittedBox(
+                                    alignment: Alignment.centerLeft,
+                                    fit: BoxFit.scaleDown,
+                                    child: Text(
+                                      'Vnedit',
+                                      style: TextStyle(
+                                        fontSize: 30,
+                                        fontWeight: FontWeight.w700,
+                                        letterSpacing: -1.6,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                Tooltip(
+                                  message: t(
+                                    'Chuyển sang tiếng Anh',
+                                    'Switch to Vietnamese',
+                                  ),
+                                  child: TextButton.icon(
+                                    style: TextButton.styleFrom(
+                                      foregroundColor: Colors.white,
+                                      minimumSize: const Size(72, 48),
+                                    ),
+                                    onPressed: () =>
+                                        widget.onLanguage(t('en', 'vi')),
+                                    icon: const Icon(
+                                      Icons.language_rounded,
+                                      size: 19,
+                                    ),
+                                    label: Text(t('VI', 'EN')),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 18),
+                            Material(
+                              clipBehavior: Clip.antiAlias,
+                              borderRadius: BorderRadius.circular(26),
+                              child: Ink.image(
+                                image: const AssetImage('assets/lake.jpg'),
+                                fit: BoxFit.cover,
+                                child: InkWell(
+                                  onTap: () => open(),
+                                  child: Container(
+                                    constraints: BoxConstraints(
+                                      minHeight:
+                                          (MediaQuery.sizeOf(context).width *
+                                                  .57)
+                                              .clamp(190, 310),
+                                    ),
+                                    alignment: Alignment.bottomLeft,
+                                    padding: const EdgeInsets.all(18),
+                                    decoration: const BoxDecoration(
+                                      gradient: LinearGradient(
+                                        begin: Alignment.topCenter,
+                                        end: Alignment.bottomCenter,
+                                        colors: [
+                                          Colors.transparent,
+                                          Color(0x8c070c0b),
+                                        ],
+                                      ),
+                                    ),
+                                    child: DecoratedBox(
+                                      decoration: BoxDecoration(
+                                        color: lime,
+                                        borderRadius: BorderRadius.circular(
+                                          100,
+                                        ),
+                                      ),
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 20,
+                                          vertical: 14,
+                                        ),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            const Icon(
+                                              Icons.add_rounded,
+                                              color: ink,
+                                              size: 26,
+                                            ),
+                                            const SizedBox(width: 8),
+                                            Flexible(
+                                              child: Text(
+                                                t('Chỉnh ảnh', 'Edit photo'),
+                                                style: const TextStyle(
+                                                  fontWeight: FontWeight.w700,
+                                                  fontSize: 18,
+                                                  color: ink,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 14),
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                quick(
+                                  Icons.camera_alt_outlined,
+                                  t('Chụp ảnh', 'Camera'),
+                                  () => open(source: ImageSource.camera),
+                                ),
+                                const SizedBox(width: 8),
+                                quick(
+                                  Icons.auto_awesome_outlined,
+                                  t('Tách nền AI', 'AI cutout'),
+                                  () => open(cutout: true),
+                                ),
+                                const SizedBox(width: 8),
+                                quick(
+                                  Icons.auto_fix_high_outlined,
+                                  t('Tự chỉnh', 'Auto tone'),
+                                  () => open(enhance: true),
+                                ),
+                              ],
+                            ),
+                            section(t('Bộ lọc', 'Filters')),
+                          ],
                         ),
                       ),
-                    ),
-                  ),
-                  TextButton.icon(
-                    onPressed: () => widget.onLanguage(t('en', 'vi')),
-                    icon: const Icon(Icons.translate, size: 18),
-                    label: Text(t('VI', 'EN')),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 26),
-              Material(
-                color: lime,
-                clipBehavior: Clip.antiAlias,
-                borderRadius: BorderRadius.circular(28),
-                child: InkWell(
-                  onTap: () => open(),
-                  child: CustomPaint(
-                    painter: _Vista(),
-                    child: Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            t('Chỉnh ảnh', 'Edit photo'),
-                            style: const TextStyle(
-                              color: ink,
-                              fontSize: 36,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: -1.5,
-                            ),
+                      SliverToBoxAdapter(
+                        child: SizedBox(
+                          height: 164,
+                          child: ListView.separated(
+                            padding: const EdgeInsets.symmetric(horizontal: 20),
+                            scrollDirection: Axis.horizontal,
+                            itemCount: Look.values.length - 1,
+                            separatorBuilder: (_, index) =>
+                                const SizedBox(width: 12),
+                            itemBuilder: (_, i) {
+                              final look = Look.values[i + 1];
+                              return SizedBox(
+                                width: 120,
+                                child: Material(
+                                  color: surface,
+                                  clipBehavior: Clip.antiAlias,
+                                  borderRadius: BorderRadius.circular(18),
+                                  child: Stack(
+                                    fit: StackFit.expand,
+                                    children: [
+                                      ColorFiltered(
+                                        colorFilter: ColorFilter.matrix(
+                                          Edit(look: look).matrix,
+                                        ),
+                                        child: Image.asset(
+                                          look.asset,
+                                          fit: BoxFit.cover,
+                                          cacheWidth: 400,
+                                          excludeFromSemantics: true,
+                                        ),
+                                      ),
+                                      const DecoratedBox(
+                                        decoration: BoxDecoration(
+                                          gradient: LinearGradient(
+                                            begin: Alignment.topCenter,
+                                            end: Alignment.bottomCenter,
+                                            colors: [
+                                              Colors.transparent,
+                                              Color(0xe6000000),
+                                            ],
+                                            stops: [.46, 1],
+                                          ),
+                                        ),
+                                      ),
+                                      Positioned(
+                                        bottom: 12,
+                                        left: 12,
+                                        right: 10,
+                                        child: FittedBox(
+                                          fit: BoxFit.scaleDown,
+                                          alignment: Alignment.centerLeft,
+                                          child: Text(
+                                            look.title,
+                                            style: const TextStyle(
+                                              fontSize: 16,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                      Material(
+                                        type: MaterialType.transparency,
+                                        child: Semantics(
+                                          label: t(
+                                            'Chọn bộ lọc ${look.title}',
+                                            'Choose filter ${look.title}',
+                                          ),
+                                          button: true,
+                                          child: InkWell(
+                                            onTap: () => choosePreset(look),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              );
+                            },
                           ),
-                          const SizedBox(height: 84),
-                          DecoratedBox(
-                            decoration: const BoxDecoration(
-                              color: ink,
-                              shape: BoxShape.circle,
-                            ),
-                            child: const Padding(
-                              padding: EdgeInsets.all(14),
-                              child: Icon(Icons.add, size: 28, color: lime),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 14),
-              Row(
-                children: [
-                  quick(
-                    Icons.camera_alt_outlined,
-                    t('Chụp ảnh', 'Camera'),
-                    () => open(source: ImageSource.camera),
-                  ),
-                  const SizedBox(width: 12),
-                  quick(
-                    Icons.auto_awesome_outlined,
-                    t('Tách nền AI', 'AI cutout'),
-                    () => open(cutout: true),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 34),
-              Text(
-                t('Bản nháp', 'Drafts'),
-                style: const TextStyle(
-                  fontSize: 22,
-                  fontWeight: FontWeight.bold,
-                  letterSpacing: -.6,
-                ),
-              ),
-              const SizedBox(height: 16),
-              if (busy)
-                const LinearProgressIndicator()
-              else if (projects.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 32,
-                  ),
-                  child: Column(
-                    children: [
-                      const Icon(
-                        Icons.photo_library_outlined,
-                        color: Colors.white38,
-                        size: 36,
-                      ),
-                      const SizedBox(height: 14),
-                      Text(
-                        t(
-                          'Ảnh đang chỉnh sẽ tự lưu trên máy.',
-                          'Your edits are saved on this device.',
                         ),
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(color: Colors.white60),
                       ),
+                      SliverPadding(
+                        padding: const EdgeInsets.symmetric(horizontal: 20),
+                        sliver: SliverToBoxAdapter(
+                          child: section(t('Bản nháp', 'Drafts')),
+                        ),
+                      ),
+                      if (projects.isEmpty)
+                        SliverToBoxAdapter(
+                          child: Container(
+                            padding: const EdgeInsets.all(20),
+                            margin: const EdgeInsets.symmetric(horizontal: 20),
+                            decoration: BoxDecoration(
+                              color: surface,
+                              borderRadius: BorderRadius.circular(18),
+                            ),
+                            child: Row(
+                              children: [
+                                const Icon(
+                                  Icons.collections_outlined,
+                                  color: muted,
+                                ),
+                                const SizedBox(width: 14),
+                                Expanded(
+                                  child: Text(
+                                    t(
+                                      'Ảnh đang chỉnh sẽ tự lưu trên máy.',
+                                      'Your edits are saved on this device.',
+                                    ),
+                                    style: const TextStyle(
+                                      color: muted,
+                                      height: 1.45,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        )
+                      else
+                        SliverPadding(
+                          padding: const EdgeInsets.symmetric(horizontal: 20),
+                          sliver: SliverGrid.builder(
+                            itemCount: projects.length,
+                            gridDelegate:
+                                const SliverGridDelegateWithMaxCrossAxisExtent(
+                                  maxCrossAxisExtent: 210,
+                                  mainAxisSpacing: 12,
+                                  crossAxisSpacing: 12,
+                                ),
+                            itemBuilder: (_, i) {
+                              final p = projects[i];
+                              return ClipRRect(
+                                borderRadius: BorderRadius.circular(18),
+                                child: Stack(
+                                  fit: StackFit.expand,
+                                  children: [
+                                    Image.file(
+                                      p.thumb.existsSync() ? p.thumb : p.source,
+                                      cacheWidth: 360,
+                                      fit: BoxFit.cover,
+                                      excludeFromSemantics: true,
+                                      errorBuilder: (_, e, s) => const Icon(
+                                        Icons.broken_image_outlined,
+                                      ),
+                                    ),
+                                    Material(
+                                      type: MaterialType.transparency,
+                                      child: Semantics(
+                                        label:
+                                            "${t('Mở bản nháp', 'Open draft')} ${i + 1}",
+                                        button: true,
+                                        child: InkWell(
+                                          onTap: () => open(draft: p),
+                                        ),
+                                      ),
+                                    ),
+                                    Positioned(
+                                      top: 2,
+                                      right: 2,
+                                      child: IconButton(
+                                        style: IconButton.styleFrom(
+                                          backgroundColor: Colors.black54,
+                                          foregroundColor: Colors.white,
+                                        ),
+                                        icon: const Icon(
+                                          Icons.delete_outline,
+                                          size: 20,
+                                        ),
+                                        tooltip: t(
+                                          'Xóa bản nháp',
+                                          'Delete draft',
+                                        ),
+                                        onPressed: () => remove(p),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                      const SliverToBoxAdapter(child: SizedBox(height: 36)),
                     ],
                   ),
-                )
-              else
-                GridView.builder(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  itemCount: projects.length,
-                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                    maxCrossAxisExtent: 200,
-                    mainAxisSpacing: 12,
-                    crossAxisSpacing: 12,
-                  ),
-                  itemBuilder: (_, i) {
-                    final p = projects[i];
-                    return ClipRRect(
-                      borderRadius: BorderRadius.circular(18),
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          GestureDetector(
-                            onTap: () => open(draft: p),
-                            child: Image.file(
-                              p.thumb.existsSync() ? p.thumb : p.source,
-                              cacheWidth: 360,
-                              fit: BoxFit.cover,
-                              errorBuilder: (_, e, s) =>
-                                  const Icon(Icons.broken_image_outlined),
-                            ),
-                          ),
-                          Positioned(
-                            top: 3,
-                            right: 3,
-                            child: IconButton.filledTonal(
-                              style: IconButton.styleFrom(
-                                backgroundColor: Colors.black54,
-                                foregroundColor: Colors.white,
-                              ),
-                              icon: const Icon(Icons.delete_outline, size: 19),
-                              tooltip: t('Xóa bản nháp', 'Delete draft'),
-                              onPressed: () => remove(p),
-                            ),
-                          ),
-                        ],
-                      ),
-                    );
-                  },
                 ),
-            ],
+                if (busy) const LinearProgressIndicator(),
+              ],
+            ),
           ),
         ),
       ),
     );
   }
 
+  Widget section(String label) => Padding(
+    padding: const EdgeInsets.only(top: 24, bottom: 14),
+    child: Semantics(header: true, child: Text(label, style: heading)),
+  );
   Widget quick(IconData icon, String label, VoidCallback onTap) => Expanded(
-    child: FilledButton.tonal(
-      onPressed: onTap,
-      style: FilledButton.styleFrom(
-        backgroundColor: const Color(0xff282e2c),
-        foregroundColor: Colors.white,
-        padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 6),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-      ),
-      child: Column(
-        children: [
-          Icon(icon, color: lime, size: 26),
-          const SizedBox(height: 9),
-          Text(label, textAlign: TextAlign.center),
-        ],
+    child: Material(
+      color: surface,
+      borderRadius: BorderRadius.circular(18),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 4),
+          child: Column(
+            children: [
+              Icon(icon, color: lime, size: 26),
+              const SizedBox(height: 10),
+              Text(
+                label,
+                style: const TextStyle(
+                  fontWeight: FontWeight.w600,
+                  fontSize: 13,
+                ),
+                textAlign: TextAlign.center,
+              ),
+            ],
+          ),
+        ),
       ),
     ),
   );
 }
 
-// A layered landscape drawn at the card's actual size, with no remote assets.
-class _Vista extends CustomPainter {
+class _Mark extends StatelessWidget {
+  const _Mark();
   @override
-  void paint(Canvas canvas, Size size) {
-    final w = size.width, h = size.height;
-    canvas.drawCircle(
-      Offset(w * .78, h * .36),
-      h * .205,
-      Paint()..color = const Color(0xfffffaef),
-    );
-    canvas.scale(w, h);
-    canvas.drawPath(
+  Widget build(BuildContext context) => const SizedBox.square(
+    dimension: 34,
+    child: CustomPaint(painter: _Logo()),
+  );
+}
+
+class _Logo extends CustomPainter {
+  const _Logo();
+  @override
+  void paint(Canvas c, Size size) {
+    c.scale(size.width / 330, size.height / 330);
+    c.drawPath(
       Path()
-        ..moveTo(0, .78)
-        ..cubicTo(.38, .79, .62, .22, 1, .53)
-        ..lineTo(1, 1)
-        ..lineTo(0, 1)
+        ..moveTo(1, 78)
+        ..quadraticBezierTo(69, 57, 104, 108)
+        ..lineTo(162, 204)
+        ..lineTo(241, 74)
+        ..lineTo(330, 74)
+        ..lineTo(196, 299)
+        ..quadraticBezierTo(162, 342, 130, 296)
         ..close(),
-      Paint()..color = const Color(0xff9dce62),
+      Paint()..color = lime,
     );
-    canvas.drawPath(
-      Path()
-        ..moveTo(0, .58)
-        ..cubicTo(.38, .47, .65, 1.1, 1, .67)
-        ..lineTo(1, 1)
-        ..lineTo(0, 1)
-        ..close(),
-      Paint()..color = const Color(0xff498465),
-    );
-    canvas.drawPath(
-      Path()
-        ..moveTo(.1, 1)
-        ..cubicTo(.52, .99, .72, .48, 1, .55)
-        ..lineTo(1, 1)
-        ..close(),
-      Paint()..color = const Color(0xff255347),
-    );
+    c.drawCircle(const Offset(165, 75), 35, Paint()..color = Colors.white);
   }
 
   @override
-  bool shouldRepaint(_Vista old) => false;
+  bool shouldRepaint(_Logo old) => false;
 }
