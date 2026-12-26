@@ -132,6 +132,8 @@ class _PhotoStageState extends State<PhotoStage> {
             e,
             matte ?? widget.mask,
             widget.files,
+            widget.image,
+            widget.mask,
           ),
         ),
         if (!widget.comparing && (running || (timer?.isActive ?? false)))

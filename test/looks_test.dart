@@ -12,7 +12,7 @@ void main() {
     expect(all, unorderedEquals(Look.values.skip(1)));
     expect(
       all.map((look) => Edit(look: look).matrix.toString()).toSet(),
-      hasLength(30),
+      hasLength(33),
     );
     for (final look in all) {
       expect(File(look.asset).existsSync(), true, reason: look.title);

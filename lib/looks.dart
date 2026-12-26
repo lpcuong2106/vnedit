@@ -177,6 +177,24 @@ enum Look {
     Collection.night,
     'city',
     Grade([0, 5, 19], [198, 223, 266], .31, red: .09, blue: .18),
+  ),
+  milky(
+    'Milky',
+    Collection.portrait,
+    'portrait',
+    Grade([34, 31, 29], [265, 258, 256], .79, red: .04),
+  ),
+  vandyke(
+    'Vandyke',
+    Collection.film,
+    'dunes',
+    Grade([19, 9, 4], [269, 233, 194], .49, blue: -.08),
+  ),
+  daylight(
+    'Phone HDR',
+    Collection.essentials,
+    'lake',
+    Grade([-4, -5, -7], [263, 265, 264], 1.08, green: .02),
   );
 
   const Look(this.title, this.collection, this._photo, [this.grade]);

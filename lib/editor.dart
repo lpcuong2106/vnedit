@@ -15,14 +15,21 @@ import 'collection_tabs.dart';
 import 'composition.dart';
 import 'curve.dart';
 import 'portrait.dart';
+import 'body.dart';
+import 'imagine.dart';
+
+import 'package:http/http.dart' as http;
+
 import 'stage.dart';
 import 'edit.dart';
 import 'projects.dart';
 import 'render.dart';
 import 'text.dart';
+import 'transfer.dart';
 
 part 'studio_controls.dart';
 part 'studio_io.dart';
+part 'imagine_panel.dart';
 
 enum Tool {
   adjust('Điều chỉnh', 'Adjust', Icons.tune_rounded),
@@ -30,7 +37,9 @@ enum Tool {
   crop('Cắt ảnh', 'Crop', Icons.crop_rounded),
   brush('Cọ sửa', 'Retouch', Icons.brush_outlined),
   face('Khuôn mặt', 'Face', Icons.face_retouching_natural),
+  body('Vóc dáng', 'Body', Icons.accessibility_new_rounded),
   cutout('Tách nền AI', 'AI cutout', Icons.auto_awesome_outlined),
+  lab('Studio AI', 'AI Studio', Icons.auto_fix_high_outlined),
   hsl('Màu HSL', 'HSL', Icons.palette_outlined),
   curves('Đường cong', 'Curves', Icons.show_chart_rounded),
   effects('Hiệu ứng', 'Effects', Icons.tonality_rounded),
@@ -74,33 +83,23 @@ class _EditorState extends State<Editor> {
   int curveIndex = 1;
   int adjustment = 0, band = 0, channel = 0, selectedLayer = 0;
   int diameter = 20, opacity = 70, pigment = 0xffde4762;
-  int beautyStrength = 58, faceIndex = 0;
-  Edit? lastPortrait, portraitBase;
-  (int, Beauty)? lastFeature;
-  Edit portraitEdit(int power) {
-    final useBase =
-        identical(history.current, lastPortrait) &&
-        lastFeature == (faceIndex, beauty);
-    final base = useBase ? portraitBase! : history.current;
-    return base.change(
-      strokes: [
-        ...base.strokes,
-        if (power > 0)
-          ...faces[faceIndex].enhance(beauty, power / 100, pigment),
-      ],
+  Concept concept = Concept.custom;
+  bool freeExpand = false;
+  int expandX = 150, expandY = 150;
+  Body? body;
+  Figure figure = Figure.slim;
+  int faceIndex = 0;
+  FaceSide faceSide = FaceSide.both;
+  String get faceKey => beauty.key(faceIndex, faceSide);
+  int get faceColor => edit.settings['$faceKey.color'] ?? beauty.pigment;
+  Edit portraitEdit(int power, {int? tint}) {
+    final color = tint ?? faceColor;
+    return history.current.retouch(
+      faceKey,
+      power,
+      faces[faceIndex].enhance(beauty, power / 100, color, side: faceSide),
+      pigment: beauty.colored ? color : null,
     );
-  }
-
-  void applyPortrait(int power) {
-    final next = portraitEdit(power);
-    if (!identical(history.current, lastPortrait) ||
-        lastFeature != (faceIndex, beauty)) {
-      portraitBase = history.current;
-    }
-    lastFeature = (faceIndex, beauty);
-    lastPortrait = next;
-    beautyStrength = power;
-    apply(next);
   }
 
   late Brush brush = widget.brush;
@@ -635,8 +634,10 @@ class _EditorState extends State<Editor> {
                                     viewport,
                                     path,
                                     radius,
-                                    tool == Tool.face && faces.isNotEmpty
-                                        ? faces[faceIndex].center
+                                    tool == Tool.face && faces.length > 1
+                                        ? faces[faceIndex].normalized(
+                                            faces[faceIndex].box.topLeft,
+                                          )
                                         : painting && brush == Brush.clone
                                         ? cloneSource
                                         : null,
@@ -1156,6 +1157,10 @@ class _EditorState extends State<Editor> {
         return mattePanel();
       case Tool.brush:
         return brushPanel();
+      case Tool.lab:
+        return labPanel();
+      case Tool.body:
+        return bodyPanel();
       case Tool.face:
         return portraitPanel();
       case Tool.layers:

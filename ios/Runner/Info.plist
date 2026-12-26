@@ -7,11 +7,13 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Chọn ảnh bạn muốn chỉnh trong Vnedit.</string>
+	<string>Chọn ảnh hoặc video bạn muốn chỉnh trong Vnedit.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>Lưu bản ảnh đã chỉnh vào thư viện.</string>
+	<string>Lưu ảnh hoặc video đã chỉnh vào thư viện.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Chụp ảnh để chỉnh trong Vnedit.</string>
+	<string>Chụp ảnh hoặc quay video trong Vnedit.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Thu âm khi bạn quay video có tiếng.</string>
 	<key>CFBundleDisplayName</key>
 	<string>Vnedit</string>
 	<key>CFBundleExecutable</key>

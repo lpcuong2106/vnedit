@@ -82,7 +82,15 @@ Uint8List _runPixels((Uint8List, int, int, List<double>) job) {
 }
 
 class PhotoPainter extends CustomPainter {
-  PhotoPainter(this.photo, this.edit, this.mask, [this.files = const {}]);
+  PhotoPainter(
+    this.photo,
+    this.edit,
+    this.mask, [
+    this.files = const {},
+    this.original,
+    this.originalMask,
+  ]);
+  final ui.Image? original, originalMask;
   final ui.Image photo;
   final Edit edit;
   final ui.Image? mask;
@@ -107,6 +115,14 @@ class PhotoPainter extends CustomPainter {
     canvas.save();
     canvas.translate(size.width / 2, size.height / 2);
     canvas.scale(size.width / view.out.width, size.height / view.out.height);
+    if (view.horizontal != 0 || view.vertical != 0) {
+      canvas.transform(
+        (Matrix4.identity()
+              ..setEntry(3, 0, view.horizontal / view.out.width)
+              ..setEntry(3, 1, view.vertical / view.out.height))
+            .storage,
+      );
+    }
     if (edit.mirror) canvas.scale(-1, 1);
     canvas.rotate(view.angle);
     canvas.scale(view.zoom);
@@ -117,7 +133,7 @@ class PhotoPainter extends CustomPainter {
       ..colorFilter = ColorFilter.matrix(edit.matrix);
     if (cutout) {
       if (edit.background == Backdrop.blur) {
-        final sigma = raw.shortestSide * .019;
+        final sigma = raw.shortestSide * (edit.settings['bgBlur'] ?? 38) / 2000;
         canvas.drawImage(
           photo,
           Offset.zero,
@@ -129,6 +145,25 @@ class PhotoPainter extends CustomPainter {
             ),
         );
         paint.imageFilter = null;
+      }
+      if (edit.background == Backdrop.locked &&
+          original != null &&
+          originalMask != null) {
+        // Outside the union of the before/after silhouettes keep straight
+        // background edges. Vacated areas use the underlying warped pixels.
+        canvas.drawImage(original!, Offset.zero, paint);
+        canvas.saveLayer(rect, Paint());
+        canvas.drawImage(photo, Offset.zero, paint);
+        final m = originalMask!;
+        canvas.drawImageRect(
+          m,
+          Rect.fromLTWH(0, 0, m.width.toDouble(), m.height.toDouble()),
+          rect,
+          Paint()
+            ..blendMode = BlendMode.dstIn
+            ..filterQuality = FilterQuality.medium,
+        );
+        canvas.restore();
       }
       canvas.saveLayer(rect, Paint());
     }
@@ -247,7 +282,7 @@ Future<Uint8List> renderPhoto(
     final recorder = ui.PictureRecorder();
     final canvas = Canvas(recorder);
     if (jpegQuality != null) canvas.drawColor(Colors.white, BlendMode.src);
-    PhotoPainter(prepared, edit, matte, files).paint(canvas, size);
+    PhotoPainter(prepared, edit, matte, files, photo, mask).paint(canvas, size);
     final picture = recorder.endRecording();
     try {
       final result = await picture.toImage(

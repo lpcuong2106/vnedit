@@ -14,6 +14,9 @@ import 'edit.dart';
 import 'editor.dart';
 import 'projects.dart';
 import 'text.dart';
+import 'video.dart';
+import 'live.dart';
+import 'transfer.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -129,7 +132,11 @@ class _HomeState extends State<Home> {
     try {
       final result = await picker.retrieveLostData();
       if (mounted && result.files?.isNotEmpty == true) {
-        await open(recovered: result.files!.first);
+        if (result.type == RetrieveType.video) {
+          await video(recovered: result.files!.first);
+        } else {
+          await open(recovered: result.files!.first);
+        }
       }
     } catch (_) {
       if (mounted) {
@@ -156,6 +163,61 @@ class _HomeState extends State<Home> {
     }
   }
 
+  Future<void> video({XFile? recovered}) async {
+    if (busy) return;
+    setState(() => busy = true);
+    try {
+      final t = context.tr;
+      if (recovered == null) {
+        final choice = await showModalBottomSheet<int>(
+          context: context,
+          showDragHandle: true,
+          backgroundColor: surface,
+          builder: (ctx) => SafeArea(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final (i, item) in [
+                  (
+                    Icons.video_library_outlined,
+                    t('Chọn video từ máy', 'Choose a video'),
+                  ),
+                  (Icons.videocam_outlined, t('Quay video', 'Record video')),
+                  (
+                    Icons.motion_photos_on_outlined,
+                    t('Quay clip 3 giây', 'Record a 3-second clip'),
+                  ),
+                ].indexed)
+                  ListTile(
+                    leading: Icon(item.$1, color: lime),
+                    title: Text(item.$2),
+                    onTap: () => Navigator.pop(ctx, i),
+                  ),
+              ],
+            ),
+          ),
+        );
+        if (choice == null || !mounted) return;
+        recovered = await picker.pickVideo(
+          source: choice == 0 ? ImageSource.gallery : ImageSource.camera,
+          maxDuration: choice == 2 ? const Duration(seconds: 3) : null,
+        );
+      }
+      if (!mounted || recovered == null) return;
+      final file = File(recovered.path);
+      await Navigator.of(context)
+          .push(MaterialPageRoute(builder: (_) => VideoStudio(file)));
+    } catch (_) {
+      if (mounted) {
+        context.notify(
+          context.tr('Không mở được video.', 'Could not open video.'),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
   Future<void> capture() async {
     if (busy) return;
     final result = await Navigator.of(
@@ -164,6 +226,7 @@ class _HomeState extends State<Home> {
     if (!mounted || result == null) return;
     await open(
       recovered: result.file,
+      live: result.style,
       source: ImageSource.camera,
       preset: result.look == Look.original ? null : result.look,
     );
@@ -205,6 +268,7 @@ class _HomeState extends State<Home> {
   Future<void> open({
     Project? draft,
     XFile? recovered,
+    LiveStyle? live,
     ImageSource source = ImageSource.gallery,
     bool cutout = false,
     Tool? start,
@@ -237,6 +301,30 @@ class _HomeState extends State<Home> {
       }
       if (!mounted) return;
       final project = draft;
+      if (live != null && live.enabled) {
+        try {
+          final effect = await live.apply(project.source);
+          project.save(effect);
+          if (mounted &&
+              live.tracking &&
+              effect.strokes.length == live.paths.length &&
+              effect.layers.isEmpty) {
+            context.notify(
+              context.tr('Không tìm thấy khuôn mặt.', 'No face detected.'),
+            );
+          }
+        } catch (_) {
+          if (mounted) {
+            context.notify(
+              context.tr(
+                'Không áp dụng được hiệu ứng máy ảnh. Đã giữ bản gốc.',
+                'Camera effects unavailable. Original photo retained.',
+              ),
+            );
+          }
+        }
+      }
+      if (!mounted) return;
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (_) => Editor(
@@ -368,6 +456,35 @@ class _HomeState extends State<Home> {
                                     ),
                                   ),
                                 ),
+                                IconButton(
+                                  tooltip: t('Dữ liệu trên máy', 'Local data'),
+                                  icon: const Icon(Icons.folder_open_outlined),
+                                  onPressed: () async {
+                                    setState(() => busy = true);
+                                    Project? draft;
+                                    try {
+                                      draft = await localData(
+                                        context,
+                                        projects,
+                                      );
+                                    } catch (_) {
+                                      if (context.mounted) {
+                                        context.notify(
+                                          t(
+                                            'Kiểm tra tệp nháp VNEdit ZIP và dung lượng máy.',
+                                            'Check the VNEdit draft ZIP and available storage.',
+                                          ),
+                                        );
+                                      }
+                                    } finally {
+                                      if (mounted) setState(() => busy = false);
+                                    }
+                                    if (mounted && draft != null) {
+                                      await open(draft: draft);
+                                    }
+                                    if (mounted) await refresh();
+                                  },
+                                ),
                                 Tooltip(
                                   message: t(
                                     'Chuyển sang tiếng Anh',
@@ -417,40 +534,61 @@ class _HomeState extends State<Home> {
                                         ],
                                       ),
                                     ),
-                                    child: DecoratedBox(
-                                      decoration: BoxDecoration(
-                                        color: lime,
-                                        borderRadius: BorderRadius.circular(
-                                          100,
-                                        ),
-                                      ),
-                                      child: Padding(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 20,
-                                          vertical: 14,
-                                        ),
-                                        child: Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            const Icon(
-                                              Icons.add_rounded,
-                                              color: ink,
-                                              size: 26,
+                                    child: Row(
+                                      children: [
+                                        Expanded(
+                                          flex: 6,
+                                          child: FilledButton.icon(
+                                            style: FilledButton.styleFrom(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    vertical: 14,
+                                                    horizontal: 6,
+                                                  ),
                                             ),
-                                            const SizedBox(width: 8),
-                                            Flexible(
+                                            onPressed: () => open(),
+                                            icon: const Icon(Icons.add_rounded),
+                                            label: FittedBox(
                                               child: Text(
                                                 t('Chỉnh ảnh', 'Edit photo'),
                                                 style: const TextStyle(
-                                                  fontWeight: FontWeight.w700,
-                                                  fontSize: 18,
-                                                  color: ink,
+                                                  fontSize: 17,
                                                 ),
                                               ),
                                             ),
-                                          ],
+                                          ),
                                         ),
-                                      ),
+                                        const SizedBox(width: 10),
+                                        Expanded(
+                                          flex: 5,
+                                          child: FilledButton.icon(
+                                            style: FilledButton.styleFrom(
+                                              backgroundColor: const Color(
+                                                0xd9212225,
+                                              ),
+                                              foregroundColor: Colors.white,
+                                              side: const BorderSide(
+                                                color: Colors.white30,
+                                              ),
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    vertical: 14,
+                                                    horizontal: 6,
+                                                  ),
+                                            ),
+                                            onPressed: video,
+                                            icon: const Icon(
+                                              Icons.movie_creation_outlined,
+                                            ),
+                                            label: const FittedBox(
+                                              child: Text(
+                                                'Video',
+                                                style: TextStyle(fontSize: 17),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
                                     ),
                                   ),
                                 ),
@@ -477,17 +615,14 @@ class _HomeState extends State<Home> {
                                           () => open(start: Tool.face),
                                         ),
                                         quick(
-                                          Icons.pan_tool_alt_outlined,
-                                          t('Bóp mặt', 'Reshape'),
-                                          () => open(start: Tool.brush),
+                                          Icons.accessibility_new_rounded,
+                                          t('Vóc dáng', 'Body'),
+                                          () => open(start: Tool.body),
                                         ),
                                         quick(
-                                          Icons.blur_circular_rounded,
-                                          t('Mịn da', 'Smooth'),
-                                          () => open(
-                                            start: Tool.brush,
-                                            brush: Brush.smooth,
-                                          ),
+                                          Icons.auto_fix_high_outlined,
+                                          t('Studio AI', 'AI Studio'),
+                                          () => open(start: Tool.lab),
                                         ),
                                         quick(
                                           Icons.auto_fix_high_rounded,

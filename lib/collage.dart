@@ -38,7 +38,17 @@ List<Rect> tiles(int count, Size size, Layout style) {
 }
 
 class GridPainter extends CustomPainter {
-  GridPainter(this.pictures, this.style, this.gap, this.paper, this.selected);
+  GridPainter(
+    this.pictures,
+    this.style,
+    this.gap,
+    this.paper,
+    this.selected, {
+    this.round = 0,
+    this.gradient = false,
+  });
+  final double round;
+  final bool gradient;
   final List<ui.Image> pictures;
   final Layout style;
   final double gap;
@@ -46,13 +56,31 @@ class GridPainter extends CustomPainter {
   final int? selected;
   @override
   void paint(Canvas canvas, Size size) {
-    canvas.drawRect(Offset.zero & size, Paint()..color = paper);
+    final paint = Paint()..color = paper;
+    if (gradient) {
+      paint.shader = ui.Gradient.linear(
+        Offset.zero,
+        size.bottomRight(Offset.zero),
+        [paper, surface],
+      );
+    }
+    canvas.drawRect(Offset.zero & size, paint);
     final cells = tiles(pictures.length, size, style);
     for (final (i, cell) in cells.indexed) {
       final rect = cell.deflate(
         math.min(cell.shortestSide * .2, size.shortestSide * gap / 200),
       );
+      canvas.save();
+      if (round > 0) {
+        canvas.clipRRect(
+          RRect.fromRectAndRadius(
+            rect,
+            Radius.circular(rect.shortestSide * round / 200),
+          ),
+        );
+      }
       drawCover(canvas, pictures[i], rect);
+      canvas.restore();
       if (selected == i) {
         canvas.drawRect(
           rect.deflate(2),
@@ -80,11 +108,36 @@ class _CollageState extends State<Collage> {
   final pictures = <ui.Image>[];
   Layout style = Layout.grid;
   int? selected;
-  double gap = 1.2;
+  double gap = 1.2, round = 0;
+  bool gradient = false;
+  void fitPictures() {
+    double best = double.infinity;
+    for (final mode in Layout.values) {
+      for (int i = 0; i < 6; i++) {
+        final cells = tiles(pictures.length, Size(ratiosNumeric[i], 1), mode);
+        double loss = 0;
+        for (final (j, image) in pictures.indexed) {
+          loss += math
+              .log(
+                (image.width / image.height) /
+                    (cells[j].width / cells[j].height),
+              )
+              .abs();
+        }
+        if (loss < best) {
+          best = loss;
+          style = mode;
+          shape = i;
+        }
+      }
+    }
+  }
+
   int shape = 0;
   Color paper = Colors.white;
   bool loading = true;
-  double get ratio => [1.0, .8, .75, 9 / 16, 4 / 3, 16 / 9][shape];
+  static const ratiosNumeric = [1.0, .8, .75, 9 / 16, 4 / 3, 16 / 9];
+  double get ratio => ratiosNumeric[shape];
   @override
   void initState() {
     super.initState();
@@ -122,8 +175,15 @@ class _CollageState extends State<Collage> {
     super.dispose();
   }
 
-  GridPainter painter([int? index]) =>
-      GridPainter(pictures, style, gap, paper, index);
+  GridPainter painter([int? index]) => GridPainter(
+    pictures,
+    style,
+    gap,
+    paper,
+    index,
+    round: round,
+    gradient: gradient,
+  );
   Future<void> create() async {
     setState(() => loading = true);
     try {
@@ -250,6 +310,19 @@ class _CollageState extends State<Collage> {
                                 scrollDirection: Axis.horizontal,
                                 child: Row(
                                   children: [
+                                    ActionChip(
+                                      label: Text(t('Tự xếp', 'Smart fit')),
+                                      onPressed: () => setState(fitPictures),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    ActionChip(
+                                      label: Text(t('Liền mạch', 'Seamless')),
+                                      onPressed: () => setState(() {
+                                        gap = 0;
+                                        round = 0;
+                                      }),
+                                    ),
+                                    const SizedBox(width: 8),
                                     for (final option in Layout.values)
                                       Padding(
                                         padding: const EdgeInsets.only(
@@ -283,6 +356,28 @@ class _CollageState extends State<Collage> {
                                       ),
                                   ],
                                 ),
+                              ),
+                              Row(
+                                children: [
+                                  Text(t('Bo góc', 'Corners')),
+                                  Expanded(
+                                    child: Slider(
+                                      value: round,
+                                      max: 100,
+                                      onChanged: (n) =>
+                                          setState(() => round = n),
+                                    ),
+                                  ),
+                                  IconButton(
+                                    tooltip: t('Nền chuyển màu', 'Gradient'),
+                                    icon: Icon(
+                                      Icons.gradient,
+                                      color: gradient ? lime : muted,
+                                    ),
+                                    onPressed: () =>
+                                        setState(() => gradient = !gradient),
+                                  ),
+                                ],
                               ),
                               Row(
                                 children: [

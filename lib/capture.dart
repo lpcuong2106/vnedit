@@ -1,10 +1,14 @@
 import 'package:camera/camera.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'dart:io';
+
 import 'edit.dart';
+import 'live.dart';
+import 'portrait.dart';
 import 'text.dart';
 
-typedef CaptureResult = ({XFile? file, Look look});
+typedef CaptureResult = ({XFile? file, Look look, LiveStyle? style});
 
 class Capture extends StatefulWidget {
   const Capture({super.key});
@@ -18,6 +22,47 @@ class _CaptureState extends State<Capture> with WidgetsBindingObserver {
   int index = 0, revision = 0, delay = 0, remaining = 0;
   bool failed = false, taking = false, grid = false;
   Look look = Look.original;
+  final style = LiveStyle();
+  final stream = FaceStream();
+  List<Rect> boxes = [];
+  bool changing = false, unavailable = false;
+  Future<void> track() async {
+    final cam = controller;
+    if (cam == null || changing || taking) return;
+    setState(() => changing = true);
+    try {
+      if (!style.tracking) {
+        if (cam.value.isStreamingImages) await cam.stopImageStream();
+        boxes = [];
+      } else if (!cam.value.isStreamingImages) {
+        unavailable = false;
+        await cam.startImageStream((frame) async {
+          if (!mounted ||
+              taking ||
+              controller != cam ||
+              unavailable ||
+              !style.tracking) {
+            return;
+          }
+          try {
+            final result = await stream.read(cam, frame);
+            if (mounted && cam == controller && result != null) {
+              setState(() => boxes = result);
+            }
+          } catch (_) {
+            if (mounted && controller == cam) {
+              setState(() => unavailable = true);
+            }
+          }
+        });
+      }
+    } catch (_) {
+      unavailable = true;
+    } finally {
+      if (mounted) setState(() => changing = false);
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -46,6 +91,7 @@ class _CaptureState extends State<Capture> with WidgetsBindingObserver {
   Future<void>? closing;
   void release() {
     revision++;
+    boxes = [];
     if (controller != null) closing = controller!.dispose();
     controller = null;
   }
@@ -66,6 +112,9 @@ class _CaptureState extends State<Capture> with WidgetsBindingObserver {
         devices[index],
         ResolutionPreset.max,
         enableAudio: false,
+        imageFormatGroup: Platform.isIOS
+            ? ImageFormatGroup.bgra8888
+            : ImageFormatGroup.nv21,
       );
       await camera.initialize();
       try {
@@ -79,6 +128,7 @@ class _CaptureState extends State<Capture> with WidgetsBindingObserver {
       }
       controller = camera;
       setState(() => failed = false);
+      if (style.tracking) await track();
     } catch (_) {
       await camera?.dispose();
       if (mounted && token == revision) setState(() => failed = true);
@@ -89,12 +139,13 @@ class _CaptureState extends State<Capture> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     release();
+    stream.dispose();
     super.dispose();
   }
 
   Future<void> shoot() async {
     final cam = controller;
-    if (cam == null || taking) return;
+    if (cam == null || taking || changing) return;
     setState(() => taking = true);
     try {
       for (int n = delay; n > 0; n--) {
@@ -102,9 +153,11 @@ class _CaptureState extends State<Capture> with WidgetsBindingObserver {
         await Future<void>.delayed(const Duration(seconds: 1));
         if (!mounted || controller != cam) return;
       }
+      if (cam.value.isStreamingImages) await cam.stopImageStream();
       final file = await cam.takePicture();
+      style.mirror = cam.description.lensDirection == CameraLensDirection.front;
       if (mounted && controller == cam) {
-        Navigator.pop(context, (file: file, look: look));
+        Navigator.pop(context, (file: file, look: look, style: style));
       }
     } catch (_) {
       if (mounted && controller == cam) {
@@ -164,6 +217,7 @@ class _CaptureState extends State<Capture> with WidgetsBindingObserver {
                       ? null
                       : () => Navigator.pop<CaptureResult>(context, (
                           file: null,
+                          style: null,
                           look: look,
                         )),
                 ),
@@ -176,7 +230,7 @@ class _CaptureState extends State<Capture> with WidgetsBindingObserver {
                           ? TextButton.icon(
                               onPressed: () => Navigator.pop<CaptureResult>(
                                 context,
-                                (file: null, look: look),
+                                (file: null, look: look, style: null),
                               ),
                               icon: const Icon(Icons.camera_alt_outlined),
                               label: Text(
@@ -195,6 +249,14 @@ class _CaptureState extends State<Capture> with WidgetsBindingObserver {
                             ),
                             child: CameraPreview(cam),
                           ),
+                          if (style.enabled || style.drawing)
+                            Positioned.fill(
+                              child: LiveOverlay(
+                                style,
+                                boxes,
+                                () => setState(() {}),
+                              ),
+                            ),
                           if (grid)
                             const Positioned.fill(
                               child: CustomPaint(painter: _GridLines()),
@@ -211,6 +273,80 @@ class _CaptureState extends State<Capture> with WidgetsBindingObserver {
                       ),
                     ),
             ),
+            if (style.tracking)
+              Text(
+                unavailable
+                    ? t('Áp dụng sau khi chụp', 'Applied after capture')
+                    : boxes.isEmpty
+                    ? t('Đang tìm khuôn mặt…', 'Looking for a face…')
+                    : t(
+                        'Xem thử · tinh chỉnh sau khi chụp',
+                        'Approximate preview · refine after capture',
+                      ),
+                style: const TextStyle(fontSize: 12, color: muted),
+              ),
+            if (cam != null)
+              SizedBox(
+                height: 50,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  children: [
+                    for (final item in [
+                      Beauty.natural,
+                      Beauty.peach,
+                      Beauty.glam,
+                    ])
+                      TextButton(
+                        onPressed: taking || changing
+                            ? null
+                            : () {
+                                style.beauty = item == style.beauty
+                                    ? null
+                                    : item;
+                                track();
+                              },
+                        child: Text(
+                          t(item.vi, item.en),
+                          style: TextStyle(
+                            color: item == style.beauty ? lime : muted,
+                          ),
+                        ),
+                      ),
+                    IconButton(
+                      tooltip: t('Sao AR', 'AR stars'),
+                      onPressed: taking || changing
+                          ? null
+                          : () {
+                              style.stars = !style.stars;
+                              track();
+                            },
+                      icon: Icon(
+                        Icons.auto_awesome_rounded,
+                        color: style.stars ? lime : muted,
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: t('Vẽ tay', 'Doodle'),
+                      onPressed: taking
+                          ? null
+                          : () =>
+                                setState(() => style.drawing = !style.drawing),
+                      icon: Icon(
+                        Icons.draw_outlined,
+                        color: style.drawing ? lime : muted,
+                      ),
+                    ),
+                    if (style.paths.isNotEmpty)
+                      IconButton(
+                        tooltip: t('Bỏ nét', 'Undo stroke'),
+                        onPressed: () =>
+                            setState(() => style.paths.removeLast()),
+                        icon: const Icon(Icons.undo_rounded),
+                      ),
+                  ],
+                ),
+              ),
             SizedBox(
               height: 62,
               child: ListView.separated(

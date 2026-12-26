@@ -18,9 +18,23 @@ class Stroke {
     this.color = 0xffffff,
     this.filled = false,
     this.delta = Offset.zero,
+    this.owner,
   });
 
+  final String? owner;
+  Stroke tagged(String key) => Stroke(
+    brush,
+    radius,
+    opacity,
+    path,
+    color: color,
+    filled: filled,
+    delta: delta,
+    owner: key,
+  );
+
   Map<String, dynamic> toJson() => {
+    if (owner != null) 'owner': owner,
     'brush': brush.name,
     'radius': radius,
     'opacity': opacity,
@@ -41,6 +55,7 @@ class Stroke {
       [for (int i = 0; i < a.length; i += 2) Offset(a[i], a[i + 1])],
       delta: Offset(json['dx'], json['dy']),
       color: json['color'],
+      owner: json['owner'],
       filled: json['filled'] ?? false,
     );
   }
@@ -58,7 +73,12 @@ class Stroke {
 
 enum ElementKind { text, icon, photo }
 
+enum Lettering { bold, plain, italic, serif, mono }
+
 class PhotoLayer {
+  final int background;
+  final bool shadow;
+  final Lettering font;
   final ElementKind kind;
   final String content;
   final int color;
@@ -75,6 +95,9 @@ class PhotoLayer {
     this.turn = 0,
     this.opacity = 1,
     this.outline = false,
+    this.background = 0,
+    this.shadow = false,
+    this.font = Lettering.bold,
     this.blend = BlendMode.srcOver,
   });
   PhotoLayer change({
@@ -85,6 +108,9 @@ class PhotoLayer {
     double? turn,
     double? opacity,
     bool? outline,
+    int? background,
+    bool? shadow,
+    Lettering? font,
     BlendMode? blend,
   }) => PhotoLayer(
     kind,
@@ -95,6 +121,9 @@ class PhotoLayer {
     turn: turn ?? this.turn,
     opacity: opacity ?? this.opacity,
     outline: outline ?? this.outline,
+    background: background ?? this.background,
+    shadow: shadow ?? this.shadow,
+    font: font ?? this.font,
     blend: blend ?? this.blend,
   );
   Map<String, dynamic> toJson() => {
@@ -107,6 +136,9 @@ class PhotoLayer {
     'turn': turn,
     'opacity': opacity,
     'outline': outline,
+    'background': background,
+    'shadow': shadow,
+    'font': font.name,
     'blend': blend.name,
   };
   factory PhotoLayer.fromJson(Map<String, dynamic> data) => PhotoLayer(
@@ -118,6 +150,9 @@ class PhotoLayer {
     turn: data['turn'],
     opacity: data['opacity'],
     outline: data['outline'],
+    shadow: data['shadow'] ?? false,
+    background: data['background'] ?? 0,
+    font: Lettering.values.byName(data['font'] ?? 'bold'),
     blend: BlendMode.values.byName(data['blend']),
   );
 }

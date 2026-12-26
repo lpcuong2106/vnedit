@@ -217,6 +217,10 @@ void repair(Raster r, int left, int top, int w, int h,
 void stroke(Raster image, const float* d, int count) {
   const bool filled = d[0] >= 32;
   const int mode = int(d[0]) & 31;
+  const bool warp = mode <= 4 || mode == 18 || mode == 19;
+  // Axis scaling uses the angle between the eyes, encoded in 1/10000 radians.
+  const float angle = mode == 18 ? (d[3] - 32768) / 10000.f : 0;
+  const float cs = std::cos(angle), sn = std::sin(angle);
   const float amount = unit(d[1]),
               radius = std::max(1.f, d[2] * std::min(image.w, image.h));
   const int color = int(d[3]);
@@ -286,7 +290,7 @@ void stroke(Raster image, const float* d, int count) {
           Byte strength = channel(255 * (1 - dist));
           if (strength <= mask[k]) continue;
           mask[k] = strength;
-          if (mode > 4) continue;
+          if (!warp) continue;
           const float force = sq(1 - dist) * amount;
           float sx = x, sy = y;
           if (mode == 0) {
@@ -295,6 +299,14 @@ void stroke(Raster image, const float* d, int count) {
                 std::min(radius * .68f, len + radius * .24f) * force;
             sx -= dx / len * distance;
             sy -= dy / len * distance;
+          } else if (mode == 18) {
+            float tx = (u*cs+v*sn) * std::clamp(d[4], -.8f, .8f);
+            float ty = (v*cs-u*sn) * std::clamp(d[5], -.8f, .8f);
+            sx -= force * (cs*tx-sn*ty);
+            sy -= force * (sn*tx+cs*ty);
+          } else if (mode == 19) {
+            sx -= force * radius * std::clamp(d[4], -.5f, .5f);
+            sy -= force * radius * std::clamp(d[5], -.5f, .5f);
           } else if (mode == 3) {
             sx += force * u * .65f;
           } else if (mode == 4) {
@@ -308,7 +320,7 @@ void stroke(Raster image, const float* d, int count) {
         }
     }
   if (mode == 6) repair(image, left, top, w, h, mask, patch);
-  if (mode > 4 && mode != 6) {
+  if (!warp && mode != 6) {
     const int step = std::max(1, int(std::min(image.w, image.h) * .0028f));
     int block = std::max(2, int(radius * .38f));
     for (int j = 0; j < h; j++)
@@ -327,6 +339,18 @@ void stroke(Raster image, const float* d, int count) {
               image.average(x, y, mode == 11 ? step * 3 : step, mode == 5);
           for (int q = 0; q < 3; q++)
             v[q] += (mean[q] - v[q]) * (mode == 13 ? -1.1f : 1.f);
+        } else if (mode == 20) {
+          const auto mean = image.average(x,y,step*3,false);
+          float lift = 54*smooth((luma(c)-110)/140);
+          for(int q=0;q<3;q++) v[q] = v[q]*.74f+mean[q]*.26f-lift;
+        } else if (mode == 21) {
+          const float light = luma(c);
+          const float weight = .12f+.88f*smooth((220-light)/130);
+          for(int q=0;q<3;q++) v[q] += weight * (ink[q]*(.28f+light/300)+light*.38f-v[q]);
+        } else if (mode == 22) {
+          const float edge = std::abs(luma(image.at(x+step,y))-luma(image.at(x-step,y)))+
+                             std::abs(luma(image.at(x,y+step))-luma(image.at(x,y-step)));
+          for(auto& u:v) u = std::round(u/32)*32*(1-.72f*smooth((edge-22)/64));
         } else if (mode == 12) {
           Color s = image.at(x / block * block + block / 2,
                              y / block * block + block / 2);
@@ -352,7 +376,7 @@ void stroke(Raster image, const float* d, int count) {
       int k = j * w + i;
       if (!mask[k]) continue;
       Color &c = image.p[(top + j) * image.w + left + i], s = patch[k];
-      if (mode <= 4) {
+      if (warp) {
         c = s;
         continue;
       }
@@ -385,7 +409,9 @@ vn_process(uint8_t* pixels, int32_t width, int32_t height, const float* data,
     for (int i = 40; i < length;) {
       const float* d = data + i;
       if (length - i < 9 || d[0] < 0 || d[0] != std::floor(d[0]) ||
-          (d[0] > 15 && (d[0] < 37 || d[0] > 47 || d[6] < 3)) || d[2] <= 0 ||
+          (d[0] > 15 && !(d[0] >= 18 && d[0] <= 22) &&
+           !(d[6] >= 3 && ((d[0] >= 37 && d[0] <= 47) ||
+                           (d[0] >= 52 && d[0] <= 54)))) || d[2] <= 0 ||
           d[2] > 4 || d[3] < 0 || d[3] > 16777215 || d[6] < 1 ||
           d[6] > (length - i - 7) / 2)
         return 1;

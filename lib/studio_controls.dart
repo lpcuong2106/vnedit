@@ -20,6 +20,15 @@ const effects = <_Option>[
   ('vignette', 'Tối góc', 'Vignette'),
   ('fade', 'Phai màu', 'Fade'),
   ('blur', 'Làm mờ', 'Blur'),
+  ('fx.sun', 'Nắng chiều', 'Golden hour'),
+  ('fx.leak', 'Lọt sáng', 'Light leak'),
+  ('fx.stars', 'Lấp lánh', 'Sparkles'),
+  ('fx.bokeh', 'Bokeh', 'Bokeh'),
+  ('fx.rainbow', 'Cầu vồng', 'Rainbow'),
+  ('fx.flash', 'Đèn flash', 'Flash'),
+  ('fx.sculpt', 'Ánh sáng bên', 'Side light'),
+  ('fx.dark', 'Màu vùng tối', 'Shadow tint'),
+  ('fx.bright', 'Màu vùng sáng', 'Highlight tint'),
 ];
 const palette = [
   0xffde4762,
@@ -52,32 +61,13 @@ const _brushes = <Brush, (String, String, IconData)>{
   Brush.detail: ('Tăng nét', 'Details', Icons.details_rounded),
   Brush.blur: ('Làm mờ', 'Blur brush', Icons.blur_on_rounded),
   Brush.mosaic: ('Khảm ô', 'Mosaic', Icons.grid_on_rounded),
+  Brush.matteSkin: ('Giảm dầu', 'Mattify', Icons.tonality_rounded),
+  Brush.dye: ('Nhuộm tóc', 'Hair dye', Icons.colorize_outlined),
+  Brush.cartoon: ('Truyện tranh', 'Comic', Icons.auto_fix_high_outlined),
   Brush.paint: ('Vẽ', 'Draw', Icons.draw_outlined),
   Brush.preserve: ('Giữ lại', 'Restore', Icons.add_circle_outline),
   Brush.remove: ('Xóa nền', 'Erase', Icons.remove_circle_outline),
 };
-const _beauty = [
-  ('Tự nhiên', 'Natural'),
-  ('Thon mặt', 'Slim face'),
-  ('Mặt nhỏ', 'Small face'),
-  ('Gọn cằm', 'Chin'),
-  ('Mắt to', 'Eyes'),
-  ('Gọn mũi', 'Nose'),
-  ('Son môi', 'Lip tint'),
-  ('Mịn da', 'Skin'),
-  ('Sáng da', 'Brighten'),
-  ('Quầng mắt', 'Eye bags'),
-  ('Má hồng', 'Blush'),
-  ('Tạo khối', 'Contour'),
-  ('Trắng răng', 'Teeth'),
-  ('Chân mày', 'Brows'),
-  ('Kẻ mắt', 'Eyeliner'),
-  ('Phấn mắt', 'Eye shadow'),
-  ('Mắt sáng', 'Bright eyes'),
-  ('Nụ cười', 'Smile'),
-  ('Môi đầy', 'Lip volume'),
-  ('Hạ trán', 'Forehead'),
-];
 
 extension _Controls on _EditorState {
   Widget settingSlider(_Option opt, {double min = -100, double max = 100}) =>
@@ -133,8 +123,12 @@ extension _Controls on _EditorState {
       ),
     ],
   );
-  Widget swatches(int chosen, ValueChanged<int> select) => strip([
-    for (final c in palette)
+  Widget swatches(
+    int chosen,
+    ValueChanged<int> select, {
+    List<int> extra = const [],
+  }) => strip([
+    for (final c in {...extra, ...palette})
       Semantics(
         selected: c == chosen,
         child: IconButton(
@@ -242,6 +236,7 @@ extension _Controls on _EditorState {
       '4:3',
       '2:3',
       '3:2',
+      t('Tự do', 'Free'),
     ];
     return Column(
       children: [
@@ -256,6 +251,16 @@ extension _Controls on _EditorState {
             t('Lật', 'Flip'),
             () => apply(edit.change(mirror: !edit.mirror)),
           ),
+          action(
+            Icons.auto_fix_high_rounded,
+            t('Tự cân', 'Auto level'),
+            autoLevel,
+          ),
+          action(
+            Icons.architecture_rounded,
+            t('Tự sửa phối cảnh', 'Auto perspective'),
+            () => autoLevel(perspective: true),
+          ),
           option(
             t('Phóng', 'Scale'),
             cropKey == 'zoom',
@@ -266,21 +271,44 @@ extension _Controls on _EditorState {
             cropKey == 'angle',
             () => update(() => cropKey = 'angle'),
           ),
+          for (final (key, vi, en) in [
+            ('perspectiveX', 'Phối cảnh ngang', 'Horizontal'),
+            ('perspectiveY', 'Phối cảnh dọc', 'Vertical'),
+          ])
+            option(
+              t(vi, en),
+              cropKey == key,
+              () => update(() => cropKey = key),
+            ),
         ]),
-        settingSlider(
-          cropKey == 'zoom'
-              ? ('zoom', 'Phóng và kéo để cắt', 'Zoom and drag to crop')
-              : ('angle', 'Góc nghiêng', 'Straighten'),
-          min: cropKey == 'zoom' ? 0 : -45,
-          max: cropKey == 'zoom' ? 100 : 45,
-        ),
+        if (cropKey == 'aspect')
+          slider(
+            edit.settings['aspect'] ?? 100,
+            (n) => edit.change(frame: Frame.free).set('aspect', n),
+            min: 30,
+            max: 300,
+            caption: t('Tỷ lệ ngang / dọc (%)', 'Width / height (%)'),
+          )
+        else if (cropKey.startsWith('perspective'))
+          slider(
+            edit.value(cropKey),
+            (n) => edit.set(cropKey, n),
+            caption: t('Phối cảnh', 'Perspective'),
+          )
+        else
+          settingSlider(
+            cropKey == 'zoom'
+                ? ('zoom', 'Phóng và kéo để cắt', 'Zoom and drag to crop')
+                : ('angle', 'Góc nghiêng', 'Straighten'),
+            min: cropKey == 'zoom' ? 0 : -45,
+            max: cropKey == 'zoom' ? 100 : 45,
+          ),
         strip([
           for (final ratio in Frame.values)
-            option(
-              ratios[ratio.index],
-              ratio == edit.frame,
-              () => apply(edit.change(frame: ratio)),
-            ),
+            option(ratios[ratio.index], ratio == edit.frame, () {
+              cropKey = ratio == Frame.free ? 'aspect' : 'zoom';
+              apply(edit.change(frame: ratio));
+            }),
         ]),
       ],
     );
@@ -290,6 +318,16 @@ extension _Controls on _EditorState {
     final t = context.tr;
     return Column(
       children: [
+        if (effect == 'fx.dark' || effect == 'fx.bright')
+          swatches(
+            edit.settings['$effect.color'] ??
+                (effect == 'fx.dark' ? 0xff4362b8 : 0xffef9674),
+            (c) => apply(
+              edit
+                  .set('$effect.color', c)
+                  .set(effect, edit.settings[effect] ?? 45),
+            ),
+          ),
         settingSlider(
           effects.firstWhere((e) => e.$1 == effect),
           min: effect == 'vignette' ? -100 : 0,
@@ -436,9 +474,9 @@ extension _Controls on _EditorState {
             Brush.clone,
             ...Brush.values,
           })
-            if (!b.matte) brushOption(b),
+            if (!b.matte && _brushes.containsKey(b)) brushOption(b),
         ]),
-        if (brush == Brush.paint || brush == Brush.tint)
+        if (brush == Brush.paint || brush == Brush.tint || brush == Brush.dye)
           swatches(pigment, (c) => update(() => pigment = c)),
         if (!filling || brush == Brush.mosaic)
           level(
@@ -453,83 +491,319 @@ extension _Controls on _EditorState {
     );
   }
 
-  Widget portraitPanel() {
-    final t = context.tr;
-    if (faces.isEmpty) {
-      return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 10),
-        child: Column(
-          children: [
-            hint(
-              t(
-                'Tìm khuôn mặt ngay trên thiết bị',
-                'Locate faces on this device',
-              ),
-            ),
-            const SizedBox(height: 8),
-            FilledButton.icon(
-              onPressed: locate,
-              icon: const Icon(Icons.face_outlined),
-              label: Text(t('Nhận diện khuôn mặt', 'Detect faces')),
-            ),
-            TextButton(
-              onPressed: () => selectTool(Tool.brush),
-              child: Text(t('Chỉnh bằng cọ', 'Retouch manually')),
-            ),
-          ],
-        ),
-      );
+  Future<void> findBody() async {
+    update(() => busy = true);
+    try {
+      final found = await detectBody(project.source);
+      if (!mounted) return;
+      if (found == null) throw StateError('No pose');
+      update(() => body = found);
+    } catch (_) {
+      if (mounted) {
+        context.notify(
+          context.tr(
+            'Cần thấy rõ vai và hông. Bạn có thể dùng cọ đẩy nét.',
+            'Show shoulders and hips or switch to the reshape brush.',
+          ),
+        );
+      }
+    } finally {
+      if (mounted) update(() => busy = false);
     }
+  }
+
+  Widget bodyPanel() {
+    final t = context.tr;
+    final detected = body;
+    final power = edit.value(figure.key);
+    final locked = edit.background == Backdrop.locked;
+    Edit adjust(int n) => history.current.retouch(
+      figure.key,
+      n,
+      detected!.shape(figure, n / 100),
+    );
     return Column(
       children: [
         strip([
-          for (int i = 0; i < faces.length; i++)
+          for (final item in Figure.values)
             option(
-              '${t('Mặt', 'Face')} ${i + 1}',
-              faceIndex == i,
-              () => update(() => faceIndex = i),
+              t(item.vi, item.en),
+              item == figure,
+              () => update(() => figure = item),
             ),
-          FilledButton.icon(
-            onPressed: () => applyPortrait(beautyStrength),
-            icon: const Icon(Icons.check_rounded),
-            label: Text(t('Áp dụng', 'Apply')),
+        ]),
+        if (detected == null) ...[
+          hint(
+            t(
+              'Dùng ảnh thấy rõ vai và hông của một người',
+              'Use a photo with visible shoulders and hips',
+            ),
           ),
-        ]),
+          FilledButton.icon(
+            onPressed: findBody,
+            icon: const Icon(Icons.accessibility_new_rounded),
+            label: Text(t('Nhận diện vóc dáng', 'Detect pose')),
+          ),
+        ] else if (detected.supports(figure))
+          slider(power, adjust, caption: t(figure.vi, figure.en))
+        else
+          hint(
+            t(
+              'Không thấy rõ khớp cần chỉnh. Hãy dùng cọ.',
+              'The required joints are hidden. Use the brush.',
+            ),
+          ),
         strip([
-          for (final b in Beauty.values)
-            option(
-              t(_beauty[b.index].$1, _beauty[b.index].$2),
-              beauty == b,
-              () => update(() => beauty = b),
+          option(
+            t('Khóa nền', 'Lock background'),
+            locked,
+            () => background(
+              locked ? Backdrop.original : Backdrop.locked,
+              automatic: true,
+            ),
+            avatar: Icon(
+              locked ? Icons.lock_outline : Icons.lock_open_rounded,
+              color: locked ? ink : lime,
+              size: 18,
+            ),
+          ),
+          action(
+            Icons.pan_tool_alt_outlined,
+            t('Đẩy đường viền', 'Reshape'),
+            () {
+              brush = Brush.push;
+              selectTool(Tool.brush);
+            },
+          ),
+          if (power != 0)
+            action(
+              Icons.restart_alt_rounded,
+              t('Đặt lại', 'Reset'),
+              () => apply(adjust(0)),
             ),
         ]),
-        if (beauty == Beauty.lips ||
-            beauty == Beauty.blush ||
-            beauty == Beauty.eyeShadow)
-          swatches(pigment, (c) => update(() => pigment = c)),
-        Row(
-          children: [
-            const SizedBox(width: 16),
-            Text(
-              t(_beauty[beauty.index].$1, _beauty[beauty.index].$2),
-              style: const TextStyle(fontSize: 12, color: muted),
+      ],
+    );
+  }
+
+  Future<void> pickBeauty() async {
+    final zone = beauty.zone;
+    final next = await showModalBottomSheet<Beauty>(
+      context: context,
+      backgroundColor: surface,
+      showDragHandle: true,
+      useSafeArea: true,
+      isScrollControlled: true,
+      builder: (ctx) {
+        final t = ctx.tr;
+        return SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(18, 0, 18, 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${t(zone.vi, zone.en)} · ${zone.tools.length}',
+                  style: heading,
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  children: [
+                    for (final b in zone.tools)
+                      option(
+                        t(b.vi, b.en),
+                        b == beauty,
+                        () => Navigator.pop(ctx, b),
+                        avatar: edit.value(b.key(faceIndex, faceSide)) != 0
+                            ? Icon(
+                                Icons.check_circle,
+                                size: 17,
+                                color: beauty == b ? ink : lime,
+                              )
+                            : null,
+                      ),
+                  ],
+                ),
+              ],
             ),
-            Expanded(
-              child: Slider(
-                value: beautyStrength.toDouble(),
-                min: 0,
-                max: 100,
-                onChanged: (n) => update(() {
-                  comparing = false;
-                  beautyStrength = n.round();
-                  pending = portraitEdit(beautyStrength);
+          ),
+        );
+      },
+    );
+    if (mounted && next != null) update(() => beauty = next);
+  }
+
+  Widget portraitPanel() {
+    final t = context.tr;
+    final zone = beauty.zone;
+    final power = edit.value(faceKey);
+    return Column(
+      children: [
+        strip([
+          for (final z in Zone.values)
+            Semantics(
+              selected: zone == z,
+              child: TextButton(
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(48, 48),
+                  foregroundColor: zone == z ? lime : muted,
+                ),
+                onPressed: () => update(() {
+                  beauty = z.tools.first;
+                  faceSide = FaceSide.both;
                 }),
-                onChangeEnd: (n) => applyPortrait(n.round()),
+                child: AnimatedContainer(
+                  duration: Duration(
+                    milliseconds: MediaQuery.disableAnimationsOf(context)
+                        ? 0
+                        : 180,
+                  ),
+                  padding: const EdgeInsets.only(bottom: 5, top: 5),
+                  decoration: BoxDecoration(
+                    border: Border(
+                      bottom: BorderSide(
+                        width: 2,
+                        color: zone == z ? lime : Colors.transparent,
+                      ),
+                    ),
+                  ),
+                  child: Text(
+                    t(z.vi, z.en),
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                ),
               ),
             ),
-            SizedBox(width: 46, child: Text('$beautyStrength')),
+        ]),
+        Row(
+          children: [
+            Expanded(
+              child: KeyedSubtree(
+                key: ValueKey(zone),
+                child: strip([
+                  for (final b in zone.tools)
+                    option(
+                      t(b.vi, b.en),
+                      beauty == b,
+                      () => update(() => beauty = b),
+                      avatar: edit.value(b.key(faceIndex, faceSide)) != 0
+                          ? Icon(
+                              Icons.check_circle,
+                              size: 17,
+                              color: b == beauty ? ink : lime,
+                            )
+                          : null,
+                    ),
+                ]),
+              ),
+            ),
+            IconButton(
+              tooltip: t('Tất cả tùy chọn', 'All options'),
+              onPressed: pickBeauty,
+              icon: const Icon(Icons.expand_more_rounded, color: lime),
+            ),
           ],
         ),
+        if (faces.isEmpty) ...[
+          hint(
+            t(
+              'Nhận diện trên thiết bị để chỉnh từng người',
+              'Detect faces on this device to edit each person',
+            ),
+          ),
+          FilledButton.icon(
+            onPressed: locate,
+            icon: const Icon(Icons.face_outlined),
+            label: Text(t('Nhận diện khuôn mặt', 'Detect faces')),
+          ),
+          TextButton(
+            onPressed: () => selectTool(Tool.brush),
+            child: Text(t('Chỉnh bằng cọ', 'Retouch manually')),
+          ),
+        ] else ...[
+          strip([
+            if (faces.length > 1)
+              for (int i = 0; i < faces.length; i++)
+                option(
+                  '${t('Mặt', 'Face')} ${i + 1}',
+                  faceIndex == i,
+                  () => update(() => faceIndex = i),
+                ),
+            if (zone.paired)
+              for (final s in FaceSide.values)
+                option(
+                  [
+                    t('Hai bên', 'Both'),
+                    t('Trái ảnh', 'Image left'),
+                    t('Phải ảnh', 'Image right'),
+                  ][s.index],
+                  faceSide == s,
+                  () => update(() => faceSide = s),
+                ),
+            if (zone.paired)
+              IconButton(
+                tooltip: power == 0
+                    ? t('Thử 55%', 'Try 55%')
+                    : t('Đặt lại', 'Reset'),
+                onPressed: () => apply(portraitEdit(power == 0 ? 55 : 0)),
+                icon: Icon(
+                  power == 0 ? Icons.auto_fix_high : Icons.restart_alt_rounded,
+                  color: lime,
+                ),
+              )
+            else if (power != 0)
+              action(
+                Icons.restart_alt_rounded,
+                t('Đặt lại', 'Reset'),
+                () => apply(portraitEdit(0)),
+              )
+            else
+              action(
+                Icons.auto_fix_high,
+                t('Thử 55%', 'Try 55%'),
+                () => apply(portraitEdit(55)),
+              ),
+            if (zone == Zone.skin || zone == Zone.hair || zone == Zone.makeup)
+              action(
+                Icons.brush_outlined,
+                t('Cọ chi tiết', 'Detail brush'),
+                () {
+                  brush = zone == Zone.skin
+                      ? Brush.heal
+                      : zone == Zone.hair
+                      ? Brush.dye
+                      : Brush.tint;
+                  pigment = faceColor;
+                  diameter = 6;
+                  selectTool(Tool.brush);
+                },
+              ),
+          ]),
+          if (beauty.colored)
+            swatches(
+              faceColor,
+              (c) => apply(portraitEdit(power == 0 ? 55 : power, tint: c)),
+              extra: [
+                beauty.pigment,
+                0xff38241b,
+                0xff774a3b,
+                0xffdba782,
+                0xfff2c9af,
+                0xffb04158,
+                0xffab6754,
+                0xff53768c,
+              ],
+            ),
+          slider(
+            power,
+            (v) => portraitEdit(v),
+            min: beauty.signed ? -100 : 0,
+            caption: t(beauty.vi, beauty.en),
+          ),
+        ],
       ],
     );
   }
@@ -549,6 +823,7 @@ extension _Controls on _EditorState {
       t('Đỏ', 'Red'),
       t('Xanh', 'Blue'),
       t('Kem', 'Cream'),
+      t('Khóa nền', 'Lock background'),
     ];
     return Column(
       children: [
@@ -582,6 +857,13 @@ extension _Controls on _EditorState {
                   : CircleAvatar(backgroundColor: bg.color),
             ),
         ]),
+        if (edit.background == Backdrop.blur)
+          slider(
+            edit.settings['bgBlur'] ?? 38,
+            (v) => edit.set('bgBlur', v),
+            min: 1,
+            caption: t('Độ mờ nền', 'Blur strength'),
+          ),
         if (!edit.needsMask)
           strip([
             action(
@@ -753,6 +1035,42 @@ extension _Controls on _EditorState {
                   () => apply(layerChange(layer.change(blend: mode))),
                 ),
           ]),
+          if (layer.kind == ElementKind.text)
+            strip([
+              for (final font in Lettering.values)
+                option(
+                  [
+                    t('Đậm', 'Bold'),
+                    t('Thường', 'Regular'),
+                    t('Nghiêng', 'Italic'),
+                    'Serif',
+                    'Mono',
+                  ][font.index],
+                  layer.font == font,
+                  () => apply(layerChange(layer.change(font: font))),
+                ),
+              option(
+                t('Đổ bóng', 'Shadow'),
+                layer.shadow,
+                () => apply(layerChange(layer.change(shadow: !layer.shadow))),
+              ),
+              option(
+                t('Nền chữ', 'Text backdrop'),
+                layer.background != 0,
+                () => apply(
+                  layerChange(
+                    layer.change(
+                      background: layer.background == 0 ? 0xff111112 : 0,
+                    ),
+                  ),
+                ),
+              ),
+            ]),
+          if (layer.kind == ElementKind.text && layer.background != 0)
+            swatches(
+              layer.background,
+              (c) => apply(layerChange(layer.change(background: c))),
+            ),
           switch (layerKey) {
             'size' => slider(
               (layer.size * 100).round(),
@@ -797,6 +1115,35 @@ extension _Controls on _EditorState {
         ),
         strip([
           action(
+            Icons.auto_awesome_outlined,
+            t('Gợi ý theo ảnh', 'Suggest'),
+            suggestColors,
+          ),
+          for (final template in [
+            const Edit(
+              look: Look.milky,
+              strength: 70,
+              settings: {'fx.stars': 32, 'fade': 5},
+            ),
+            const Edit(
+              look: Look.vandyke,
+              strength: 84,
+              settings: {'fx.leak': 34, 'grain': 23},
+            ),
+            const Edit(
+              look: Look.amber,
+              strength: 45,
+              settings: {'fx.sun': 62, 'vignette': 12},
+            ),
+          ])
+            action(
+              Icons.palette_outlined,
+              template.look.title,
+              () => useColors(template),
+            ),
+        ]),
+        strip([
+          action(
             Icons.bookmark_add_outlined,
             t('Lưu màu', 'Save recipe'),
             saveRecipe,
@@ -810,6 +1157,23 @@ extension _Controls on _EditorState {
             Icons.collections_outlined,
             t('Xuất nhiều ảnh', 'Batch export'),
             () => export(batch: true),
+          ),
+        ]),
+        strip([
+          action(
+            Icons.ios_share_rounded,
+            t('Gửi màu', 'Share recipe'),
+            transfer,
+          ),
+          action(
+            Icons.file_open_outlined,
+            t('Nhận màu', 'Import recipe'),
+            () => transfer(receive: true),
+          ),
+          action(
+            Icons.group_outlined,
+            t('Gửi nháp ZIP', 'Share ZIP draft'),
+            () => transfer(draft: true),
           ),
         ]),
       ],

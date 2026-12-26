@@ -1,7 +1,7 @@
 name: vnedit
-description: Offline photo editor for Android and iOS
+description: Photo and video studio for Android and iOS
 publish_to: none
-version: 0.3.0+3
+version: 0.4.0+4
 environment:
   sdk: ^3.14.0
 
@@ -19,6 +19,12 @@ dependencies:
   image: ^4.14.0
   share_plus: ^13.3.1
   camera: ^0.12.2
+  pro_video_editor: ^2.67.0
+  video_player: ^2.14.1
+  file_selector: ^1.0.4
+  http: ^1.4.0
+  archive: ^4.8.0
+  google_mlkit_pose_detection: ^1.0.0
 
 dev_dependencies:
   path_provider_platform_interface: ^2.1.3

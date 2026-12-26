@@ -1,6 +1,130 @@
 part of 'editor.dart';
 
 extension _StudioIO on _EditorState {
+  Future<void> autoLevel({bool perspective = false}) async {
+    update(() => busy = true);
+    try {
+      final image = await decodePhoto(project.source, limit: 280);
+      try {
+        final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+        if (data == null || !mounted) return;
+        final w = image.width;
+        int light(int x, int y) => data.getUint8((y * w + x) * 4 + 1);
+        final bins = List.filled(41, 0.0);
+        final edges = List.generate(4, (_) => List.filled(41, 0.0));
+        for (int y = 1; y < image.height - 1; y++) {
+          for (int x = 1; x < w - 1; x++) {
+            final dx = light(x + 1, y) - light(x - 1, y),
+                dy = light(x, y + 1) - light(x, y - 1);
+            if (dx.abs() + dy.abs() < 32) continue;
+            final a = ((math.atan2(dx, dy) * 180 / math.pi + 45) % 90 - 45)
+                .round();
+            if (a.abs() <= 20) {
+              final weight = math.sqrt((dx * dx + dy * dy).toDouble());
+              bins[a + 20] += weight;
+              final verticalLine = dx.abs() > dy.abs();
+              if (verticalLine && (x / w - .5).abs() > .16) {
+                edges[x < w / 2 ? 0 : 1][a + 20] += weight;
+              } else if (!verticalLine && (y / image.height - .5).abs() > .16) {
+                edges[y < image.height / 2 ? 2 : 3][a + 20] += weight;
+              }
+            }
+          }
+        }
+        int dominant(List<double> histogram) {
+          int best = 20;
+          double score(int b) =>
+              histogram[b] * 2 + histogram[b - 1] + histogram[b + 1];
+          for (int i = 1; i < 40; i++) {
+            if (score(i) > score(best)) best = i;
+          }
+          return best - 20;
+        }
+
+        var adjusted = edit.set('angle', dominant(bins));
+        if (perspective) {
+          final angles = edges.map(dominant).toList();
+          int offset(int a, int b, double scale) =>
+              ((angles[b] - angles[a]) * math.pi / 180 * scale * 420)
+                  .round()
+                  .clamp(-70, 70);
+          final x = offset(2, 3, w / image.height);
+          final y = offset(1, 0, image.height / w);
+          final turns = edit.turns;
+          adjusted = adjusted
+              .set(
+                'perspectiveX',
+                [x, -y, -x, y][turns] * (edit.mirror ? -1 : 1),
+              )
+              .set('perspectiveY', [y, x, -y, -x][turns]);
+        }
+        cropKey = 'angle';
+        apply(adjusted);
+      } finally {
+        image.dispose();
+      }
+    } finally {
+      if (mounted) update(() => busy = false);
+    }
+  }
+
+  Future<void> suggestColors() async {
+    update(() => busy = true);
+    try {
+      final image = await decodePhoto(project.source, limit: 144);
+      try {
+        final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+        if (data == null || !mounted) return;
+        final pixels = data.buffer.asUint8List(
+          data.offsetInBytes,
+          data.lengthInBytes,
+        );
+        final auto = autoTone(pixels);
+        int red = 0, blue = 0;
+        for (int i = 0; i < pixels.length; i += 4) {
+          red += pixels[i];
+          blue += pixels[i + 2];
+        }
+        final colorBias = (red - blue) * 4 / pixels.length;
+        final look = auto.light > 20
+            ? Look.milky
+            : colorBias > 18
+            ? Look.jade
+            : colorBias < -12
+            ? Look.amber
+            : Look.daylight;
+        useColors(
+          Edit(
+            look: look,
+            strength: 42,
+            tone: (
+              light: auto.light,
+              contrast: auto.contrast,
+              saturation: 4,
+              warmth: 0,
+            ),
+          ),
+        );
+        context.notify(
+          context.tr(
+            'Đã áp dụng ${look.title} theo sáng và màu ảnh.',
+            'Applied ${look.title} based on light and color.',
+          ),
+        );
+      } finally {
+        image.dispose();
+      }
+    } catch (_) {
+      if (mounted) {
+        context.notify(
+          context.tr('Không đọc được màu ảnh.', 'Unable to read colors.'),
+        );
+      }
+    } finally {
+      if (mounted) update(() => busy = false);
+    }
+  }
+
   Future<void> locate() async {
     update(() => busy = true);
     try {
@@ -96,21 +220,39 @@ extension _StudioIO on _EditorState {
       builder: (ctx) => SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
-          child: Wrap(
-            spacing: 10,
-            runSpacing: 10,
-            alignment: WrapAlignment.center,
+          child: Column(
             children: [
-              for (int i = 0; i < stickers.length; i++)
-                IconButton(
-                  tooltip: '${ctx.tr('Nhãn', 'Sticker')} ${i + 1}',
-                  onPressed: () => Navigator.pop(ctx, i),
-                  icon: Icon(
-                    stickers[i],
-                    color: Color(palette[i % palette.length]),
-                    size: 36,
+              for (final (start, end, vi, en) in [
+                (0, 8, 'Cảm xúc', 'Moods'),
+                (8, 16, 'Khoảnh khắc', 'Moments'),
+                (16, 24, 'Du lịch', 'Travel'),
+                (24, 28, 'Thiên nhiên', 'Nature'),
+                (28, 32, 'Hình học', 'Geometry'),
+              ]) ...[
+                Text(
+                  ctx.tr(vi, en),
+                  style: const TextStyle(
+                    color: muted,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  children: [
+                    for (int i = start; i < end; i++)
+                      IconButton(
+                        tooltip: '${ctx.tr("Nhãn", "Sticker")} ${i + 1}',
+                        onPressed: () => Navigator.pop(ctx, i),
+                        icon: Icon(
+                          stickers[i],
+                          color: Color(palette[i % palette.length]),
+                          size: 34,
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+              ],
             ],
           ),
         ),
@@ -158,8 +300,7 @@ extension _StudioIO on _EditorState {
     }
   }
 
-  Future<File> get recipeFile async =>
-      File('${(await getApplicationSupportDirectory()).path}/recipes.json');
+  Future<File> get recipeFile => recipeStore;
   Future<Map<String, dynamic>> readRecipes() async {
     final file = await recipeFile;
     return (await file.exists())
@@ -205,6 +346,51 @@ extension _StudioIO on _EditorState {
           context.tr('Không lưu được công thức.', 'Could not save recipe.'),
         );
       }
+    }
+  }
+
+  void useColors(Edit recipe) {
+    final keep = {...edit.settings}
+      ..removeWhere(
+        (k, v) =>
+            adjustments.contains(k) ||
+            k.startsWith('hsl') ||
+            k.startsWith('fx.'),
+      );
+    apply(
+      edit.change(
+        look: recipe.look,
+        tone: recipe.tone,
+        strength: recipe.strength,
+        settings: {...keep, ...recipe.settings},
+      ),
+    );
+  }
+
+  Future<void> transfer({bool draft = false, bool receive = false}) async {
+    update(() => busy = true);
+    try {
+      if (receive) {
+        final colors = await pickColors();
+        if (mounted && colors != null) useColors(colors);
+      } else {
+        await shareLocal(
+          context,
+          draft: draft ? project : null,
+          colors: draft ? null : edit.colorsOnly,
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        context.notify(
+          context.tr(
+            'Không thể mở hoặc chia sẻ tệp VNEdit.',
+            'Could not open or share VNEdit file.',
+          ),
+        );
+      }
+    } finally {
+      if (mounted) update(() => busy = false);
     }
   }
 
@@ -266,17 +452,7 @@ extension _StudioIO on _EditorState {
         }
         return;
       }
-      final recipe = Edit.fromJson(data[selected.$1]).colorsOnly;
-      final keep = {...edit.settings}
-        ..removeWhere((k, v) => adjustments.contains(k) || k.startsWith('hsl'));
-      apply(
-        edit.change(
-          look: recipe.look,
-          tone: recipe.tone,
-          strength: recipe.strength,
-          settings: {...keep, ...recipe.settings},
-        ),
-      );
+      useColors(Edit.fromJson(data[selected.$1]).colorsOnly);
     } catch (_) {
       if (mounted) {
         context.notify(

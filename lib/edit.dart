@@ -18,6 +18,7 @@ enum Frame {
   landscape,
   print,
   banner,
+  free,
 }
 
 enum Backdrop {
@@ -33,6 +34,7 @@ enum Backdrop {
   red,
   blue,
   cream,
+  locked,
 }
 
 extension Shade on Backdrop {
@@ -50,6 +52,7 @@ extension Shade on Backdrop {
       0xffcd2936,
       0xff2874c6,
       0xfff8e1be,
+      0,
     ][index],
   );
 }
@@ -95,13 +98,36 @@ class Edit {
     return change(settings: next);
   }
 
+  // Keep edits independently reversible, including across draft reloads.
+  Edit retouch(
+    String key,
+    int strength,
+    Iterable<Stroke> strokes, {
+    int? pigment,
+  }) {
+    final first = this.strokes.indexWhere((s) => s.owner == key);
+    final next = this.strokes.where((s) => s.owner != key).toList();
+    if (strength != 0) {
+      next.insertAll(
+        first < 0 ? next.length : first,
+        strokes.map((s) => s.tagged(key)),
+      );
+    }
+    return change(strokes: next)
+        .set(key, strength)
+        .set('$key.color', strength == 0 ? 0 : pigment ?? 0);
+  }
+
   Edit get colorsOnly => Edit(
     tone: tone,
     look: look,
     strength: strength,
     settings: Map.fromEntries(
       settings.entries.where(
-        (e) => adjustments.contains(e.key) || e.key.startsWith('hsl'),
+        (e) =>
+            adjustments.contains(e.key) ||
+            e.key.startsWith('hsl') ||
+            e.key.startsWith('fx.'),
       ),
     ),
   );
@@ -246,6 +272,7 @@ class Edit {
       Frame.landscape => 4 / 3,
       Frame.print => 2 / 3,
       Frame.banner => 3 / 2,
+      Frame.free => (settings['aspect'] ?? 100) / 100,
     };
     return ui.Size(
       math.min(w, math.max(1, (h * ratio).round())).toDouble(),
@@ -268,12 +295,15 @@ class PhotoViewport {
     c.abs() * out.width + s.abs() * out.height,
     s.abs() * out.width + c.abs() * out.height,
   );
+  late final horizontal = edit.value('perspectiveX') / 300;
+  late final vertical = edit.value('perspectiveY') / 300;
   late final zoom =
       math.max(
         1.0,
         math.max(area.width / image.width, area.height / image.height),
       ) *
-      (1 + edit.value('zoom') / 50);
+      (1 + edit.value('zoom') / 50) /
+      (1 - (horizontal.abs() + vertical.abs()) / 2);
   late final slack = ui.Offset(
     math.max(0, (image.width - area.width / zoom) / 2),
     math.max(0, (image.height - area.height / zoom) / 2),
@@ -283,6 +313,7 @@ class PhotoViewport {
     image.height / 2 + slack.dy * edit.value('panY') / 100,
   );
   ui.Offset rawDelta(ui.Offset delta) {
+    delta = delta / (1 - horizontal * delta.dx - vertical * delta.dy);
     final x = delta.dx * out.width * (edit.mirror ? -1 : 1),
         y = delta.dy * out.height;
     return ui.Offset((x * c + y * s) / zoom, (y * c - x * s) / zoom);
@@ -299,10 +330,12 @@ class PhotoViewport {
   ui.Offset display(ui.Offset source) {
     final d =
         ui.Offset(source.dx * image.width, source.dy * image.height) - center;
-    return ui.Offset(
-      .5 + (d.dx * c - d.dy * s) * zoom / out.width * (edit.mirror ? -1 : 1),
-      .5 + (d.dy * c + d.dx * s) * zoom / out.height,
+    final p = ui.Offset(
+      (d.dx * c - d.dy * s) * zoom / out.width * (edit.mirror ? -1 : 1),
+      (d.dy * c + d.dx * s) * zoom / out.height,
     );
+    return const ui.Offset(.5, .5) +
+        p / (1 + p.dx * horizontal + p.dy * vertical);
   }
 }
 

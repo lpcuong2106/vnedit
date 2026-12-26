@@ -22,11 +22,16 @@ enum Brush {
   paint(14),
   tint(15),
   preserve(16),
-  remove(17);
+  remove(17),
+  axis(18),
+  shift(19),
+  matteSkin(20),
+  dye(21),
+  cartoon(22);
 
   const Brush(this.code);
   final int code;
-  bool get warp => code <= stretch.code;
+  bool get warp => code <= stretch.code || this == axis || this == shift;
   bool get matte => this == preserve || this == remove;
 }
 
