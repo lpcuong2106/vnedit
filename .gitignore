@@ -1,4 +1,14 @@
 # Miscellaneous
+*.keystore
+*.p12
+*.jks
+*.pfx
+*.key
+.env
+.env.*
+*service-account*.json
+*service_account*.json
+google-play-key.json
 *.class
 *.log
 *.pyc

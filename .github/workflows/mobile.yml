@@ -43,3 +43,32 @@ jobs:
           cache: true
       - run: flutter pub get --enforce-lockfile
       - run: flutter build ios --debug --no-codesign --no-pub
+
+  trigger-codemagic:
+    name: Request internal Play build
+    needs: [checks, ios]
+    if: >-
+      github.repository == 'lpcuong2106/vnedit' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      vars.VNEDIT_DEPLOY_INTERNAL == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.sha }}
+      - name: Tag only the verified tip of main
+        shell: bash
+        run: |
+          set -euo pipefail
+          latest="$(git ls-remote --exit-code origin refs/heads/main | cut -f1)"
+          if [[ "$latest" != "$GITHUB_SHA" ]]; then
+            echo "A newer commit is on main. Skipping this release."
+            exit 0
+          fi
+          tag="vnedit-internal-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          git push origin "$GITHUB_SHA:refs/tags/$tag"
+          echo "Pushed $tag. Check Codemagic for build and Play delivery status." >> "$GITHUB_STEP_SUMMARY"

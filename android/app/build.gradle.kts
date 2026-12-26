@@ -9,12 +9,24 @@ plugins {
 // Google Play upload credentials live outside source control.
 val keyFile = rootProject.file("key.properties")
 val upload = Properties().apply {
-    if (keyFile.isFile) keyFile.inputStream().use { load(it) }
+    if (!System.getenv("CM_KEYSTORE_PATH").isNullOrBlank()) {
+        // Keep Codemagic's signing identity in memory, outside the checkout.
+        for ((property, variable) in mapOf(
+            "storeFile" to "CM_KEYSTORE_PATH",
+            "storePassword" to "CM_KEYSTORE_PASSWORD",
+            "keyAlias" to "CM_KEY_ALIAS",
+            "keyPassword" to "CM_KEY_PASSWORD",
+        )) {
+            System.getenv(variable)?.let { setProperty(property, it) }
+        }
+    } else if (keyFile.isFile) {
+        keyFile.inputStream().use { load(it) }
+    }
 }
 val uploadReady = listOf("storeFile", "storePassword", "keyAlias", "keyPassword")
     .all { !upload.getProperty(it).isNullOrBlank() }
 if (gradle.startParameter.taskNames.any { it.endsWith("Release", ignoreCase = true) }) {
-    check(uploadReady) { "Release signing requires android/key.properties and an upload keystore." }
+    check(uploadReady) { "Release signing requires a complete Codemagic signing identity or android/key.properties." }
 }
 
 android {

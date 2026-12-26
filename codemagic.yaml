@@ -1,0 +1,37 @@
+workflows:
+  vnedit-play-internal:
+    name: VNEdit Android · Internal testing
+    instance_type: mac_mini_m2
+    max_build_duration: 90
+    environment:
+      flutter: 3.50.4
+      java: 21
+      android_signing:
+        - vnedit_upload
+      groups:
+        - vnedit_google_play
+    triggering:
+      events:
+        - tag
+      tag_patterns:
+        - pattern: 'vnedit-internal-*'
+          include: true
+    scripts:
+      - name: Verify release tag and upload identity
+        script: bash tool/play_release.sh preflight
+      - name: Restore locked Flutter packages and run tests
+        script: |
+          set -euo pipefail
+          flutter pub get --enforce-lockfile
+          flutter analyze --no-pub
+          flutter test --no-pub
+      - name: Build and verify the signed Android App Bundle
+        script: bash tool/play_release.sh build
+    artifacts:
+      - build/app/outputs/bundle/release/app-release.aab
+      - build/app/outputs/mapping/release/mapping.txt
+    publishing:
+      google_play:
+        credentials: $GOOGLE_PLAY_SERVICE_ACCOUNT_CREDENTIALS
+        track: internal
+        submit_as_draft: false

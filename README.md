@@ -68,6 +68,10 @@ flutter build ios --debug --no-codesign
 
 Để xuất hình ảnh cho trang cửa hàng, chạy `flutter test test/play_assets_test.dart --dart-define=VNEDIT_PLAY_ASSETS=/đường/dẫn/thư/mục`. Ảnh dùng dữ liệu mẫu và phông chữ của ứng dụng.
 
+## Phát hành Google Play
+
+[Thiết lập GitHub Actions và Codemagic](docs/google-play.md) để tự động ký và tải AAB lên kênh thử nghiệm nội bộ sau khi kiểm tra thành công. Bản phát hành công khai vẫn do chủ tài khoản quyết định trong Play Console.
+
 ## Kiến trúc
 
 - `lib/edit.dart` và `lib/operations.dart` lưu tọa độ tương đối, thông số, lớp, nét cọ và tối đa 100 trạng thái lịch sử trong phiên.
