@@ -46,7 +46,8 @@ jobs:
 
   trigger-codemagic:
     name: Request internal Play build
-    needs: [checks, ios]
+    # The iOS build runs independently of Android distribution.
+    needs: [checks]
     if: >-
       github.repository == 'lpcuong2106/vnedit' &&
       github.ref == 'refs/heads/main' &&

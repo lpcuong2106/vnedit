@@ -1,6 +1,6 @@
 # Phát hành VNEdit qua GitHub Actions và Codemagic
 
-GitHub kiểm tra mỗi lần đẩy lên `main` và mỗi pull request. Khi bật phát hành, sau khi cả hai công việc Android và iOS thành công, GitHub Actions gắn thẻ cho đúng commit vừa kiểm tra trên `main`. Codemagic nhận sự kiện tạo thẻ, ký bản Android và gửi lên kênh **Internal testing**. Không có bước tự động đưa ứng dụng lên Production.
+GitHub kiểm tra mỗi lần đẩy lên `main` và mỗi pull request. Khi bật phát hành, GitHub Actions gắn thẻ cho đúng commit trên `main` sau khi phân tích Flutter, chạy kiểm thử và build Android thành công. Việc kiểm tra iOS chạy độc lập. Codemagic nhận sự kiện tạo thẻ, ký bản Android và gửi lên kênh **Internal testing**. Không có bước tự động đưa ứng dụng lên Production.
 
 ## Thiết lập một lần
 
