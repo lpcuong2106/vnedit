@@ -56,7 +56,7 @@ class PrivacyPage extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('VNEdit 0.4', style: TextStyle(color: lime)),
+                const Text('VNEdit 1.0.0', style: TextStyle(color: lime)),
                 for (final (title, enTitle, body, enBody) in _sections) ...[
                   const SizedBox(height: 20),
                   Text(t(title, enTitle), style: heading),

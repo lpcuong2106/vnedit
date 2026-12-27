@@ -1,6 +1,6 @@
 # Vnedit
 
-Ứng dụng Flutter chỉnh ảnh và video cho Android và iOS. Phiên bản thử nghiệm **0.4.0+4** lưu nháp ảnh trên máy. Các công cụ cục bộ hoạt động không cần tài khoản. Chỉ tính năng tạo ảnh trực tuyến trong Studio AI cần dịch vụ bên ngoài.
+VNEdit **1.0.0** là ứng dụng Flutter chỉnh ảnh và video cho Android và iOS. Ứng dụng lưu nháp ảnh trên máy. Các công cụ cục bộ hoạt động không cần tài khoản. Chỉ tính năng tạo ảnh trực tuyến trong Studio AI cần dịch vụ bên ngoài.
 
 [Đối chiếu 232 mục Meitu](docs/meitu-coverage.md) · [Hướng dẫn 0.4 và giới hạn](docs/studio-04.md)
 

@@ -15,7 +15,7 @@ GitHub kiểm tra mỗi lần đẩy lên `main` và mỗi pull request. Khi b�
 
 - Để thử ngay trên commit hiện tại, chọn [Mobile checks → Run workflow](https://github.com/lpcuong2106/vnedit/actions/workflows/mobile.yml) trên `main`. Các lần đẩy sau đó tự kích hoạt quy trình. Nếu kiểm tra thất bại hoặc commit không còn đứng đầu `main`, hệ thống sẽ bỏ qua lần phát hành đó.
 - Thẻ có dạng `vnedit-internal-<run_id>-<run_attempt>`. Mỗi lần chạy lại có thể tạo một bản phát hành mới. Không tạo thủ công các thẻ này. Chỉ quy trình gắn thẻ có quyền ghi vào GitHub.
-- Codemagic lấy số sau dấu `+` trong `pubspec.yaml` cộng với `PROJECT_BUILD_NUMBER`. Với `0.4.0+4` và lần chạy số 1, mã Android là 5. Không giảm số cơ sở. Nếu đã gửi bản có số cao hơn bằng công cụ khác hoặc chuyển sang dự án Codemagic mới, tăng số cơ sở tới ít nhất mã cao nhất từng sử dụng.
+- Codemagic lấy số sau dấu `+` trong `pubspec.yaml` cộng với `PROJECT_BUILD_NUMBER`. Ví dụ, với `1.0.0+5` và lần chạy số 10, mã Android là 15. Nếu đã gửi bản có số cao hơn bằng công cụ khác hoặc chuyển sang dự án Codemagic mới, tăng số cơ sở tới ít nhất mã cao nhất từng sử dụng.
 - GitHub báo thành công khi đã đẩy thẻ. Xem tiến trình ký và tải lên trong Codemagic, rồi kiểm tra mã phiên bản trong Play Console → Internal testing. Khi Google yêu cầu bản nháp, chỉ dùng `submit_as_draft: true` nếu muốn lưu nháp và tự phát hành trong Console.
 - Nếu không thấy bản dựng, kiểm tra webhook và thẻ trước khi thử lại. Nếu Google từ chối, kiểm tra quyền tài khoản dịch vụ, khóa tải lên, tên gói và mã phiên bản. Các mục thông tin cửa hàng, chính sách quyền riêng tư, an toàn dữ liệu và điều kiện xét duyệt được quản lý riêng trong Play Console.
 
